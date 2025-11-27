@@ -1,0 +1,14 @@
+## Interface: 30300
+## Title: RaidRules
+## Author: Shinji
+## Version: 1.0
+## Notes: |cffcaf7faEasily manage and launch raid rules|r
+## X-OptionalDeps: Ace3
+## X-Website: https://github.com/michaeldev19
+## SavedVariables: RaidRules_DB
+
+locale\RR_Localization.en.lua
+locale\RR_Localization.es.lua
+
+core.lua
+options.lua
