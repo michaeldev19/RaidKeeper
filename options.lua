@@ -22,6 +22,11 @@ local PARENT_DISPLAY_NAME = "RaidRules"
 function RaidRules:OnInitialize()
     self.db = AceDB:New("RaidRules_DB", defaults)
 
+    self:RegisterEvent("GROUP_ROSTER_UPDATE", "OnRosterChanged")
+    self:RegisterEvent("RAID_ROSTER_UPDATE", "OnRosterChanged")
+    self:RegisterEvent("PARTY_MEMBERS_CHANGED", "OnRosterChanged")
+    self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnRosterChanged")
+
     self:RegisterOptions()
 
     if AceConsole then
@@ -89,7 +94,7 @@ function RaidRules:OpenConfig()
         name = PARENT_DISPLAY_NAME,
         type = "group",
         childGroups = "tree",
-        args = RaidRules:GetDialogArgs(),
+        args = RaidRules:GetMenu(),
     }
 
     AceConfig:RegisterOptionsTable("RaidRulesDialog", dialogOptions)
@@ -97,4 +102,19 @@ function RaidRules:OpenConfig()
 
     if InterfaceOptionsFrame then InterfaceOptionsFrame:Hide() end
     return RaidRules:OpenConfig()
+end
+
+function RaidRules:RefreshDialogIfOpen()
+    if not AceConfigDialog then return end
+    if AceConfigDialog.OpenFrames and AceConfigDialog.OpenFrames["RaidRulesDialog"] then
+        pcall(function()
+            AceConfigDialog:Close("RaidRulesDialog")
+            AceConfigDialog:Open("RaidRulesDialog")
+        end)
+    end
+end
+
+function RaidRules:OnRosterChanged(...)
+    RaidRules:SanitizeSavedRaidMembers()
+    self:RefreshDialogIfOpen()
 end
