@@ -33,9 +33,14 @@ function RaidPrep:OnInitialize()
     self:RegisterOptions()
 
     if AceConsole then
-        self:RegisterChatCommand("rules", "OpenConfig")
+        self:RegisterChatCommand("raidprep", "OpenConfig")
+        self:RegisterChatCommand("raidp", "OpenConfig")
+        self:RegisterChatCommand("rp", "OpenConfig")
     else
-        SLASH_RaidPrep1 = "/rules"
+        SLASH_RaidPrep1 = "/raidprep"
+        SLASH_RaidPrep2 = "/raidp"
+        SLASH_RaidPrep3 = "/rp"
+
         SlashCmdList["RaidPrep"] = function()
             RaidPrep:OpenConfig()
         end
@@ -139,7 +144,7 @@ local function getOpenFramesKeys()
 end
 
 -- Reopen the options panel if it was open before
-function RaidPrep:RefreshDialogWithDelay()
+function RaidPrep:RefreshDialogWithDelay(tab)
     if not AceConfigDialog then return end
 
     local openKeys = getOpenFramesKeys()
@@ -163,7 +168,7 @@ function RaidPrep:RefreshDialogWithDelay()
 
     local reopen = function()
         pcall(function() AceConfigDialog:Open(DIALOG_NAME) end)
-        pcall(function() AceConfigDialog:SelectGroup(DIALOG_NAME, "general", "tab_messages") end)
+        pcall(function() AceConfigDialog:SelectGroup(DIALOG_NAME, "general", tab) end)
     end
 
     if type(C_Timer) == "table" and type(C_Timer.After) == "function" then

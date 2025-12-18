@@ -2,7 +2,7 @@
 ## Title: RaidPrep
 ## Author: Shinji
 ## Version: 1.0
-## Notes: |cffcaf7faEasily manage and launch raid rules|r
+## Notes: |cffcaf7faRaid Management & Communication Assistant|r
 ## X-OptionalDeps: Ace3
 ## X-Website: https://github.com/michaeldev19
 ## SavedVariables: RaidPrep_DB
@@ -10,5 +10,6 @@
 locale\localization.en.lua
 locale\localization.es.lua
 
+utils.lua
 core.lua
 options.lua
