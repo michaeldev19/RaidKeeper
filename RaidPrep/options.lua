@@ -29,6 +29,8 @@ function RaidPrep:OnInitialize()
     self:RegisterEvent("RAID_ROSTER_UPDATE", "OnRosterChanged")
     self:RegisterEvent("PARTY_MEMBERS_CHANGED", "OnRosterChanged")
     self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnRosterChanged")
+    self:RegisterEvent("PARTY_LOOT_METHOD_CHANGED", "UpdateLootTypeFromGame")
+    self:RegisterEvent("CHAT_MSG_SYSTEM", "UpdateLootType")
 
     self:RegisterOptions()
 

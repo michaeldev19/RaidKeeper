@@ -4,7 +4,7 @@ local L = AceLocale:GetLocale("RaidPrep")
 Utils = {}
 
 -- Function that obtains instances
-function Utils.GetInstances()
+function Utils.getInstances()
     local values = {}
     values[""] = L["NoneSelected"]
     values["trialOfTheCrusader"] = L["trialOfTheCrusader"]
@@ -52,7 +52,7 @@ local instanceLevel = {
 }
 
 -- Function that build the levels of the raid 
-function Utils.BuildInstanceLevel(instance)
+function Utils.buildInstanceLevel(instance)
     local values = {}
     local order = {}
 
@@ -72,7 +72,7 @@ function Utils.BuildInstanceLevel(instance)
 end
 
 -- Function that returns the difficulty of the raid by key
-function Utils.GetRaidDifficultyIdByKey(instance, key)
+function Utils.getRaidDifficultyIdByKey(instance, key)
     local config
     if instance and instance == "vaultOfArchavon" then
         config = instanceLevel.vaultOfArchavon
@@ -88,7 +88,23 @@ function Utils.GetRaidDifficultyIdByKey(instance, key)
 end
 
 -- Function that returns the label of the raid by key
-function Utils.GetRaidDifficultyLabelIdByKey(instance, key)
+function Utils.getRaidDifficultyValueIdByKey(instance, key)
+    local config
+    if instance and instance == "vaultOfArchavon" then
+        config = instanceLevel.vaultOfArchavon
+    else
+        config = instanceLevel.others
+    end
+
+    if config and config[key] then
+        return config[key].value
+    else
+        return nil
+    end
+end
+
+-- Function that returns the label of the raid by key
+function Utils.getRaidDifficultyLabelIdByKey(instance, key)
     local config
     if instance and instance == "vaultOfArchavon" then
         config = instanceLevel.vaultOfArchavon
@@ -104,7 +120,7 @@ function Utils.GetRaidDifficultyLabelIdByKey(instance, key)
 end
 
 -- Function that returns the key according to the difficulty of the raid
-function Utils.GetRaidDifficultyKeyById(instance, difficulty)
+function Utils.getRaidDifficultyKeyById(instance, difficulty)
     local config
     if instance and instance == "vaultOfArchavon" then
         config = instanceLevel.vaultOfArchavon
@@ -144,40 +160,49 @@ function Utils.getPlayerBuffs()
 end
 
 -- Function that obtains the list of class roles
-function Utils.GetRoleClassList(role)
+function Utils.getRoleClassList(role)
     local MAP = {
         tanks = {
-            { key = "paladin_tank", label = L["ClassPaladinTank"] },
-            { key = "deathknight_tank", label = L["ClassDeathknightTank"] },
-            { key = "warrior_tank", label = L["ClassWarriorTank"] },
-            { key = "druid_feral_tank", label = L["ClassDruidFeralTank"] },
+            { key = "paladin_tank", name="PALADIN", label = L["ClassPaladinTank"] },
+            { key = "deathknight_tank", name="DEATHKNIGHT", label = L["ClassDeathknightTank"] },
+            { key = "warrior_tank", name="WARRIOR", label = L["ClassWarriorTank"] },
+            { key = "druid_feral_tank", name="DRUID", label = L["ClassDruidFeralTank"] },
         },
         dps = {
-            { key = "paladin_retribution", label = L["ClassPaladinRetribution"] },
-            { key = "deathknight_frost", label = L["ClassDeathknightFrost"] },
-            { key = "deathknight_unholy", label = L["ClassDeathknightUnholy"] },
-            { key = "warrior", label = L["ClassWarrior"] },
-            { key = "rogue", label = L["ClassRogue"] },
-            { key = "druid_feral", label = L["ClassDruidFeral"] },
-            { key = "shaman_enhancement", label = L["ClassShamanEnhancement"] },
-            { key = "mage", label = L["ClassMage"] },
-            { key = "warlock_affliction", label = L["ClassWarlockAffliction"] },
-            { key = "warlock_demonology", label = L["ClassWarlockDemonology"] },
-            { key = "priest", label = L["ClassPriest"] },
-            { key = "hunter", label = L["ClassHunter"] },
-            { key = "druid_balance", label = L["ClassDruidBalance"] },
-            { key = "shaman_elemental", label = L["ClassShamanElemental"] },
+            { key = "paladin_retribution", name="PALADIN", label = L["ClassPaladinRetribution"] },
+            { key = "deathknight_frost", name="DEATHKNIGHT", label = L["ClassDeathknightFrost"] },
+            { key = "deathknight_unholy", name="DEATHKNIGHT", label = L["ClassDeathknightUnholy"] },
+            { key = "warrior", name="WARRIOR", label = L["ClassWarrior"] },
+            { key = "rogue", name="ROGUE", label = L["ClassRogue"] },
+            { key = "druid_feral", name="DRUID", label = L["ClassDruidFeral"] },
+            { key = "shaman_enhancement", name="SHAMAN", label = L["ClassShamanEnhancement"] },
+            { key = "mage", name="MAGE", label = L["ClassMage"] },
+            { key = "warlock_affliction", name="WARLOCK", label = L["ClassWarlockAffliction"] },
+            { key = "warlock_demonology", name="WARLOCK", label = L["ClassWarlockDemonology"] },
+            { key = "priest", name="PRIEST", label = L["ClassPriest"] },
+            { key = "hunter", name="HUNTER", label = L["ClassHunter"] },
+            { key = "druid_balance", name="DRUID", label = L["ClassDruidBalance"] },
+            { key = "shaman_elemental", name="SHAMAN", label = L["ClassShamanElemental"] },
         },
         healer = {
-            { key = "shaman", label = L["ClassShaman"] },
-            { key = "druid", label = L["ClassDruid"] },
-            { key = "priest_discipline", label = L["ClassPriestDiscipline"] },
-            { key = "priest_holy", label = L["ClassPriestHoly"] },
-            { key = "paladin", label = L["ClassPaladin"] },
+            { key = "shaman", name="SHAMAN", label = L["ClassShaman"] },
+            { key = "druid", name="DRUID", label = L["ClassDruid"] },
+            { key = "priest_discipline", name="PRIEST", label = L["ClassPriestDiscipline"] },
+            { key = "priest_holy", name="PRIEST", label = L["ClassPriestHoly"] },
+            { key = "paladin", name="PALADIN", label = L["ClassPaladin"] },
         },
     }
 
     return MAP[role] or {}
+end
+
+-- Function that obtains loot types
+function Utils.getLootType()
+    local values = {}
+    values["freeforall"] = L["OP_LootFree"]
+    values["group"] = L["OP_LootGroup"]
+    values["master"] = L["OP_LootMaster"]
+    return values
 end
 
 -- Print a message in the default chat frame
@@ -239,12 +264,24 @@ function Utils.findClassTable(dbBuffs, classToken)
     return nil, nil
 end
 
--- Function that extracts the level of an instance of a key stored in the database
-function Utils.extractLevelFromKey(key)
-    if type(key) ~= "string" then return nil end
-    local match = key:match("_.+")
-    if not match then return nil end
-    return string.upper(string.sub(match, 2))
+-- Function that obtains tank classes
+function Utils.getTankClasses()
+    local tankClasses = {}
+    local tankRole = Utils.getRoleClassList("tanks")
+
+    for _, classInfo in ipairs(tankRole) do
+        if classInfo.name and not tankClasses[classInfo.name] then
+            tankClasses[classInfo.name] = true
+        end
+    end
+
+    local result = {}
+    for className, _ in pairs(tankClasses) do
+        table.insert(result, className)
+    end
+
+    return result
 end
+
 
 return Utils

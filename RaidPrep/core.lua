@@ -7,7 +7,7 @@ _G.RaidPrep = RaidPrep
 local L = AceLocale:GetLocale("RaidPrep")
 
 RaidPrep.lastRaidDifficultyTime = 0
-RaidPrep.lastRaidDifficultyId = Utils.GetRaidDifficultyKeyById(nil, 1)
+RaidPrep.lastRaidDifficultyId = Utils.getRaidDifficultyKeyById(nil, 1)
 
 -- Function that initializes the database
 function RaidPrep:GetDefault()
@@ -17,10 +17,9 @@ function RaidPrep:GetDefault()
             raid = {
                 instance = "",
                 instanceLevel = "",
-            },
-            messages = {
-                singleLine = {},
-                multiline = ""
+                loot = "",
+                mainTank = "",
+                offTank = "",
             },
             buffs = {
                 paladin = {
@@ -41,6 +40,10 @@ function RaidPrep:GetDefault()
                     player2 = "",
                     player3 = "",
                 },
+            },
+            messages = {
+                singleLine = {},
+                multiline = ""
             },
             search = {
                 text1 = "",
@@ -86,57 +89,319 @@ end
 -- Function that builds the main menu
 function RaidPrep:GetMenu()
     
-    RaidPrep:SetLastRaidDifficulty(nil)
+    RaidPrep:UpdateRaidDifficultyFromGame(nil)
+    RaidPrep:UpdateLootTypeFromGame()
     
     local args = {}
 
-    args.general = {
+    args.raidControl = {
         type = "group",
-        name = L["General"],
+        name = L["Option1"],
         order = 10,
         childGroups = "tab",
         args = {
             tab_raid = {
                 type = "group",
-                name = L["TabRaid"],
+                name = L["Tab1Option1"],
                 order = 10,
                 args = {
-                    instance = {
-                        type = "select",
-                        name = L["OP_RaidInstance"],
-                        desc = L["TT_RaidInstance"],
-                        order = 1,
-                        values = Utils.GetInstances(),
-                        get = function() return self.db.profile.raid.instance end,
-                        set = function(info, value)
-                            self.db.profile.raid.instance = value
-                            self.db.profile.raid.instanceLevel = nil
-                            RaidPrep:SetLastRaidDifficulty(value)
-                            RaidPrep:RefreshDialogWithDelay("tab_raid")
-                        end,
-                    },
-                    instanceLevel = {
-                        type = "select",
-                        name = L["OP_RaidInstanceLevel"],
-                        desc = L["TT_RaidInstanceLevel"],
-                        order = 2,
-                        values = RaidPrep:GetInstanceLevel(),
-                        disabled = function(info)
-                            return not self.db.profile.raid.instance or self.db.profile.raid.instance == ""
-                        end,
-                        get = function() return self.db.profile.raid.instanceLevel end,
-                        set = function(info, value)
-                            self.db.profile.raid.instanceLevel = value
-                            RaidPrep:SetRaidDifficulty()
-                            RaidPrep:SetLastRaidDifficulty(nil)
-                        end,
+                    row1 = {
+                        type = "group",
+                        inline = true,
+                        name = L["Raid"],
+                        order = 10,
+                        args = {
+                            instance = {
+                                type = "select",
+                                name = L["OP_RaidInstance"],
+                                desc = L["TT_RaidInstance"],
+                                order = 1,
+                                values = Utils.getInstances(),
+                                get = function() return self.db.profile.raid.instance end,
+                                set = function(info, value)
+                                    self.db.profile.raid.instance = value
+                                    self.db.profile.raid.instanceLevel = nil
+                                    RaidPrep:UpdateRaidDifficultyFromGame(value)
+                                    RaidPrep:RefreshDialogWithDelay("tab_raid")
+                                end,
+                            },
+                            instanceLevel = {
+                                type = "select",
+                                name = L["OP_RaidInstanceLevel"],
+                                desc = L["TT_RaidInstanceLevel"],
+                                order = 2,
+                                values = RaidPrep:GetInstanceLevel(),
+                                disabled = function(info)
+                                    return not self.db.profile.raid.instance or self.db.profile.raid.instance == ""
+                                end,
+                                get = function() return self.db.profile.raid.instanceLevel end,
+                                set = function(info, value)
+                                    self.db.profile.raid.instanceLevel = value
+                                    RaidPrep:SetRaidDifficulty()
+                                    RaidPrep:UpdateRaidDifficultyFromGame(nil)
+                                end,
+                            },
+                            launch_convertToRaid = {
+                                type = "execute",
+                                name = L["OP_ConvertToRaid"],
+                                order = 3,
+                                width = "default",
+                                func = function()
+                                    RaidPrep:ConvertToRaid()
+                                end,
+                            },
+                            loot = {
+                                type = "select",
+                                name = L["OP_LootType"],
+                                desc = L["TT_LootType"],
+                                order = 4,
+                                values = function() return Utils.getLootType() end,
+                                get = function() return self.db.profile.raid.loot end,
+                                set = function(info, value)
+                                    self.db.profile.raid.loot = value
+                                    RaidPrep:ChangeLoot()
+                                end,
+                            },
+                        },
                     },
                 },
             },
-            tab_messages = {
+            tab_announcements = {
                 type = "group",
-                name = L["TabMessages"],
+                name = L["Tab2Option1"],
                 order = 20,
+                args = {
+                    row1 = {
+                        type = "group",
+                        inline = true,
+                        name = "Tanks",
+                        order = 10,
+                        args = {
+                            mainTank = {
+                                type = "select",
+                                name = L["OP_Main"],
+                                desc = L["TT_Main"],
+                                order = 1,
+                                values = function() return RaidPrep:GetTankClassesRaidMembers() end,
+                                get = function() return self.db.profile.raid.mainTank end,
+                                set = function(info, value) self.db.profile.raid.mainTank = value end,
+                            },
+                            offTank = {
+                                type = "select",
+                                name = L["OP_Off"],
+                                desc = L["TT_Off"],
+                                order = 2,
+                                values = function() return RaidPrep:GetTankClassesRaidMembers() end,
+                                get = function() return self.db.profile.raid.offTank end,
+                                set = function(info, value) self.db.profile.raid.offTank = value end,
+                            },
+                            launch_tanks = {
+                                type = "execute",
+                                name = L["Launch"],
+                                order = 3,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendTankAnnouncement()
+                                end,
+                            },
+                        },
+                    },
+                    row2 = {
+                        type = "group",
+                        inline = true,
+                        name = L["BuffPaladin"],
+                        order = 20,
+                        args = {
+                            buffPaladinBlessingSanctuary = {
+                                type = "select",
+                                name = L["OP_BuffPaladinBlessingSanctuary"],
+                                desc = L["TT_BuffPaladinBlessingSanctuary"],
+                                order = 1,
+                                values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
+                                get = function() return self.db.profile.buffs.paladin.blessingSanctuary end,
+                                set = function(info, value) self.db.profile.buffs.paladin.blessingSanctuary = value end,
+                            },
+                            buffPaladinBlessingKings = {
+                                type = "select",
+                                name = L["OP_BuffPaladinBlessingKings"],
+                                desc = L["TT_BuffPaladinBlessingKings"],
+                                order = 2,
+                                values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
+                                get = function() return self.db.profile.buffs.paladin.blessingKings end,
+                                set = function(info, value) self.db.profile.buffs.paladin.blessingKings = value end,
+                            },
+                            buffPaladinBlessingMight = {
+                                type = "select",
+                                name = L["OP_BuffPaladinBlessingMight"],
+                                desc = L["TT_BuffPaladinBlessingMight"],
+                                order = 3,
+                                values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
+                                get = function() return self.db.profile.buffs.paladin.blessingMight end,
+                                set = function(info, value) self.db.profile.buffs.paladin.blessingMight = value end,
+                            },
+                            buffPaladinBlessingWisdom = {
+                                type = "select",
+                                name = L["OP_BuffPaladinBlessingWisdom"],
+                                desc = L["TT_BuffPaladinBlessingWisdom"],
+                                order = 4,
+                                values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
+                                get = function() return self.db.profile.buffs.paladin.blessingWisdom end,
+                                set = function(info, value) self.db.profile.buffs.paladin.blessingWisdom = value end,
+                            },
+                            buffPaladinSpecific = {
+                                type = "select",
+                                name = L["OP_BuffPaladinBlessingSpecific"],
+                                desc = L["TT_BuffPaladinBlessingSpecific"],
+                                order = 5,
+                                values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
+                                get = function() return self.db.profile.buffs.paladin.specific end,
+                                set = function(info, value) self.db.profile.buffs.paladin.specific = value end,
+                            },
+                            launch_buffPaladin = {
+                                type = "execute",
+                                name = L["Launch"],
+                                order = 6,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendBuffPaladin()
+                                end,
+                            },
+                        },
+                    },
+                    row3 = {
+                        type = "group",
+                        inline = true,
+                        name = L["BuffWar"],
+                        order = 30,
+                        args = {
+                            buffWarBattleShout = {
+                                type = "select",
+                                name = L["OP_BuffWarBattleShout"],
+                                desc = L["TT_BuffWarBattleShout"],
+                                order = 1,
+                                values = function() return RaidPrep:GetRaidMemberValues("WARRIOR") end,
+                                get = function() return self.db.profile.buffs.warrior.battleShout end,
+                                set = function(info, value) self.db.profile.buffs.warrior.battleShout = value end,
+                            },
+                            buffWarCommandingShout = {
+                                type = "select",
+                                name = L["OP_BuffWarCommandingShout"],
+                                desc = L["TT_BuffWarCommandingShout"],
+                                order = 2,
+                                values = function() return RaidPrep:GetRaidMemberValues("WARRIOR") end,
+                                get = function() return self.db.profile.buffs.warrior.commandingShout end,
+                                set = function(info, value) self.db.profile.buffs.warrior.commandingShout = value end,
+                            },
+                            launch_buffWar = {
+                                type = "execute",
+                                name = L["Launch"],
+                                order = 3,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendBuffWar()
+                                end,
+                            },
+                        },
+                    },
+                    row4 = {
+                        type = "group",
+                        inline = true,
+                        name = L["BuffMage"],
+                        order = 40,
+                        args = {
+                            buffMageFocusMagicGroup = {
+                                type = "toggle",
+                                name = L["OP_BuffMageFocusMagicGroup"],
+                                desc = L["TT_BuffMageFocusMagicGroup"],
+                                get = function() return self.db.profile.buffs.mage.focusMagicGroup end,
+                                set = function(info, value)
+                                    self.db.profile.buffs.mage.focusMagicGroup = value
+                                    self.db.profile.buffs.mage.focusMagicStairs = not value
+                                end,
+                                order = 1,
+                            },
+                            buffMageFocusMagicStairs = {
+                                type = "toggle",
+                                name = L["OP_BuffMageFocusMagicStairs"],
+                                desc = L["TT_BuffMageFocusMagicStairs"],
+                                get = function() return self.db.profile.buffs.mage.focusMagicStairs end,
+                                set = function(info, value)
+                                    self.db.profile.buffs.mage.focusMagicStairs = value
+                                    self.db.profile.buffs.mage.focusMagicGroup = not value
+                                end,
+                                order = 2,
+                            },
+                            launch_buffMage = {
+                                type = "execute",
+                                name = L["Launch"],
+                                order = 3,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendBuffMage()
+                                end,
+                            },
+                            buffMage1FocusMagic = {
+                                type = "select",
+                                name = L["OP_Mage"] .. ' 1',
+                                order = 4,
+                                values = function() return RaidPrep:GetRaidMemberValues("MAGE") end,
+                                disabled = function(info)
+                                    return not self.db.profile.buffs.mage.focusMagicStairs
+                                end,
+                                get = function() return self.db.profile.buffs.mage.player1 end,
+                                set = function(info, value) self.db.profile.buffs.mage.player1 = value end,
+                            },
+                            buffMage2FocusMagic = {
+                                type = "select",
+                                name = L["OP_Mage"] .. ' 2',
+                                order = 5,
+                                values = function() return RaidPrep:GetRaidMemberValues("MAGE") end,
+                                disabled = function(info)
+                                    return not self.db.profile.buffs.mage.focusMagicStairs
+                                end,
+                                get = function() return self.db.profile.buffs.mage.player2 end,
+                                set = function(info, value) self.db.profile.buffs.mage.player2 = value end,
+                            },
+                            buffMage3FocusMagic = {
+                                type = "select",
+                                name = L["OP_Mage"] .. ' 3',
+                                order = 6,
+                                values = function() return RaidPrep:GetRaidMemberValues("MAGE") end,
+                                disabled = function(info)
+                                    return not self.db.profile.buffs.mage.focusMagicStairs
+                                end,
+                                get = function() return self.db.profile.buffs.mage.player3 end,
+                                set = function(info, value) self.db.profile.buffs.mage.player3 = value end,
+                            },
+                        },
+                    },
+                },
+            },
+            tab_search = {
+                type = "group",
+                name = L["Tab3Option1"],
+                order = 30,
+                args = RaidPrep:BuildTabPlayersToSearch()
+            },
+            tab_classAliases = {
+                type = "group",
+                name = L["Tab4Option1"],
+                order = 40,
+                args = RaidPrep:BuildTabClassAliases()
+            },
+        },
+    }
+
+    args.general = {
+        type = "group",
+        name = L["Option2"],
+        order = 20,
+        childGroups = "tab",
+        args = {
+            tab_msgSingleline = {
+                type = "group",
+                name = L["Tab1Option2"],
+                order = 10,
                 args = {
                     guildName = {
                         type = "input",
@@ -147,28 +412,41 @@ function RaidPrep:GetMenu()
                         get = function() return self.db.profile.guildName end,
                         set = function(info, value) self.db.profile.guildName = value end,
                     },
-                    separator1 = {
+                    separator = {
                         type = "description",
                         name = " ",
                         order = 2,
                         width = "full",
                     },
-                    headerMsgMultiLine = {
+                    headerMsgSingleLine = {
                         type = "header",
-                        name = L["MsgMultiLine"],
+                        name = L["Tab1Option2"],
                         order = 3,
                     },
+                    descMsgSingleLine = {
+                        type = "description",
+                        name = L["DescMsgSingleLine"],
+                        order = 4,
+                        width = "full",
+                    },
+                },
+            },
+            tab_msgMultiline = {
+                type = "group",
+                name = L["Tab2Option2"],
+                order = 20,
+                args = {
                     descMsgMultiLine = {
                         type = "description",
                         name = L["DescMsgMultiLine"],
-                        order = 4,
+                        order = 1,
                         width = "full",
                     },
                     msgMultiLine = {
                         type = "input",
                         name = "",
-                        desc = L["TT_MsgMultiLine"],
-                        order = 5,
+                        desc = L["TT_AddMessage"],
+                        order = 2,
                         multiline = true,
                         width = "full",
                         get = function() return self.db.profile.messages.multiline end,
@@ -177,223 +455,33 @@ function RaidPrep:GetMenu()
                     bottonSpace = {
                         type = "description",
                         name = " ",
-                        order = 6,
+                        order = 3,
                         width = "default",
                     },
                     launch_msgMultiLine = {
                         type = "execute",
                         name = L["Launch"],
-                        order = 7,
+                        order = 4,
                         width = "default",
                         func = function()
                             RaidPrep:SendMsgMultiLine(self.db.profile.messages.multiline)
                         end,
                     },
-                    separator2 = {
+                    separator = {
                         type = "description",
                         name = " ",
-                        order = 8,
-                        width = "full",
-                    },
-                    headerMsgSingleLine = {
-                        type = "header",
-                        name = L["MsgSingleLine"],
-                        order = 9,
-                    },
-                    descMsgSingleLine = {
-                        type = "description",
-                        name = L["DescMsgSingleiLine"],
-                        order = 10,
-                        width = "full",
-                    },
-                },
-            },
-            tab_buffs = {
-                type = "group",
-                name = L["TabBuffs"],
-                order = 30,
-                args = {
-                    headerBuffPaladin = {
-                        type = "header",
-                        name = L["BuffPaladin"],
-                        order = 1,
-                    },
-                    buffPaladinBlessingSanctuary = {
-                        type = "select",
-                        name = L["OP_BuffPaladinBlessingSanctuary"],
-                        desc = L["TT_BuffPaladinBlessingSanctuary"],
-                        order = 2,
-                        values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
-                        get = function() return self.db.profile.buffs.paladin.blessingSanctuary end,
-                        set = function(info, value) self.db.profile.buffs.paladin.blessingSanctuary = value end,
-                    },
-                    buffPaladinBlessingKings = {
-                        type = "select",
-                        name = L["OP_BuffPaladinBlessingKings"],
-                        desc = L["TT_BuffPaladinBlessingKings"],
-                        order = 3,
-                        values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
-                        get = function() return self.db.profile.buffs.paladin.blessingKings end,
-                        set = function(info, value) self.db.profile.buffs.paladin.blessingKings = value end,
-                    },
-                    buffPaladinBlessingMight = {
-                        type = "select",
-                        name = L["OP_BuffPaladinBlessingMight"],
-                        desc = L["TT_BuffPaladinBlessingMight"],
-                        order = 4,
-                        values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
-                        get = function() return self.db.profile.buffs.paladin.blessingMight end,
-                        set = function(info, value) self.db.profile.buffs.paladin.blessingMight = value end,
-                    },
-                    buffPaladinBlessingWisdom = {
-                        type = "select",
-                        name = L["OP_BuffPaladinBlessingWisdom"],
-                        desc = L["TT_BuffPaladinBlessingWisdom"],
                         order = 5,
-                        values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
-                        get = function() return self.db.profile.buffs.paladin.blessingWisdom end,
-                        set = function(info, value) self.db.profile.buffs.paladin.blessingWisdom = value end,
-                    },
-                    buffPaladinSpecific = {
-                        type = "select",
-                        name = L["OP_BuffPaladinBlessingSpecific"],
-                        desc = L["TT_BuffPaladinBlessingSpecific"],
-                        order = 6,
-                        values = function() return RaidPrep:GetRaidMemberValues("PALADIN") end,
-                        get = function() return self.db.profile.buffs.paladin.specific end,
-                        set = function(info, value) self.db.profile.buffs.paladin.specific = value end,
-                    },
-                    launch_buffPaladin = {
-                        type = "execute",
-                        name = L["Launch"],
-                        order = 7,
-                        width = "half",
-                        func = function()
-                            RaidPrep:AttemptSendBuffPaladin()
-                        end,
-                    },
-                    headerBuffWar = {
-                        type = "header",
-                        name = L["BuffWar"],
-                        order = 8,
-                    },
-                    buffWarBattleShout = {
-                        type = "select",
-                        name = L["OP_BuffWarBattleShout"],
-                        desc = L["TT_BuffWarBattleShout"],
-                        order = 9,
-                        values = function() return RaidPrep:GetRaidMemberValues("WARRIOR") end,
-                        get = function() return self.db.profile.buffs.warrior.battleShout end,
-                        set = function(info, value) self.db.profile.buffs.warrior.battleShout = value end,
-                    },
-                    buffWarCommandingShout = {
-                        type = "select",
-                        name = L["OP_BuffWarCommandingShout"],
-                        desc = L["TT_BuffWarCommandingShout"],
-                        order = 10,
-                        values = function() return RaidPrep:GetRaidMemberValues("WARRIOR") end,
-                        get = function() return self.db.profile.buffs.warrior.commandingShout end,
-                        set = function(info, value) self.db.profile.buffs.warrior.commandingShout = value end,
-                    },
-                    launch_buffWar = {
-                        type = "execute",
-                        name = L["Launch"],
-                        order = 11,
-                        width = "half",
-                        func = function()
-                            RaidPrep:AttemptSendBuffWar()
-                        end,
-                    },
-                    headerBuffMage = {
-                        type = "header",
-                        name = L["BuffMage"],
-                        order = 12,
-                    },
-                    buffMageFocusMagicGroup = {
-                        type = "toggle",
-                        name = L["OP_BuffMageFocusMagicGroup"],
-                        desc = L["TT_BuffMageFocusMagicGroup"],
-                        get = function() return self.db.profile.buffs.mage.focusMagicGroup end,
-                        set = function(info, value)
-                            self.db.profile.buffs.mage.focusMagicGroup = value
-                            self.db.profile.buffs.mage.focusMagicStairs = not value
-                        end,
-                        order = 13,
-                    },
-                    buffMageFocusMagicStairs = {
-                        type = "toggle",
-                        name = L["OP_BuffMageFocusMagicStairs"],
-                        desc = L["TT_BuffMageFocusMagicStairs"],
-                        get = function() return self.db.profile.buffs.mage.focusMagicStairs end,
-                        set = function(info, value)
-                            self.db.profile.buffs.mage.focusMagicStairs = value
-                            self.db.profile.buffs.mage.focusMagicGroup = not value
-                        end,
-                        order = 14,
-                    },
-                    launch_buffMage = {
-                        type = "execute",
-                        name = L["Launch"],
-                        order = 15,
-                        width = "half",
-                        func = function()
-                            RaidPrep:AttemptSendBuffMage()
-                        end,
-                    },
-                    buffMage1FocusMagic = {
-                        type = "select",
-                        name = L["OP_Mage"] .. ' 1',
-                        order = 16,
-                        values = function() return RaidPrep:GetRaidMemberValues("MAGE") end,
-                        disabled = function(info)
-                            return not self.db.profile.buffs.mage.focusMagicStairs
-                        end,
-                        get = function() return self.db.profile.buffs.mage.player1 end,
-                        set = function(info, value) self.db.profile.buffs.mage.player1 = value end,
-                    },
-                    buffMage2FocusMagic = {
-                        type = "select",
-                        name = L["OP_Mage"] .. ' 2',
-                        order = 17,
-                        values = function() return RaidPrep:GetRaidMemberValues("MAGE") end,
-                        disabled = function(info)
-                            return not self.db.profile.buffs.mage.focusMagicStairs
-                        end,
-                        get = function() return self.db.profile.buffs.mage.player2 end,
-                        set = function(info, value) self.db.profile.buffs.mage.player2 = value end,
-                    },
-                    buffMage3FocusMagic = {
-                        type = "select",
-                        name = L["OP_Mage"] .. ' 3',
-                        order = 18,
-                        values = function() return RaidPrep:GetRaidMemberValues("MAGE") end,
-                        disabled = function(info)
-                            return not self.db.profile.buffs.mage.focusMagicStairs
-                        end,
-                        get = function() return self.db.profile.buffs.mage.player3 end,
-                        set = function(info, value) self.db.profile.buffs.mage.player3 = value end,
+                        width = "full",
                     },
                 },
             },
-            tab_playersToSearch = {
-                type = "group",
-                name = L["TabPlayersToSearch"],
-                order = 40,
-                args = RaidPrep:BuildTabPlayersToSearch()
-            },
-            tab_classAliases = {
-                type = "group",
-                name = L["TabClassAliases"],
-                order = 50,
-                args = RaidPrep:BuildTabClassAliases()
-            }
         },
     }
 
     args.trial_crusader = {
         type = "group",
         name = L["trialOfTheCrusader"],
-        order = 20,
+        order = 30,
         childGroups = "tab",
         args = {
             tab_10n = {
@@ -530,7 +618,7 @@ function RaidPrep:GetMenu()
     args.archavon = {
         type = "group",
         name = L["vaultOfArchavon"],
-        order = 30,
+        order = 40,
         childGroups = "tab",
         args = {
             tab_10 = {
@@ -603,7 +691,7 @@ function RaidPrep:GetMenu()
     args.icecrown = {
         type = "group",
         name = L["icecrownCitadel"],
-        order = 40,
+        order = 50,
         childGroups = "tab",
         args = {
             tab_10n = {
@@ -740,7 +828,7 @@ function RaidPrep:GetMenu()
     args.ruby_sanctum = {
         type = "group",
         name = L["theRubySanctum"],
-        order = 50,
+        order = 60,
         childGroups = "tab",
         args = {
             tab_10n = {
@@ -875,9 +963,9 @@ function RaidPrep:GetMenu()
     }
 
     -- Single-line messages are added
-    local dynamicMsg = self:BuildSingleLineMessagesArgs(11)
+    local dynamicMsg = self:BuildSingleLineMessagesArgs(5)
     for key, value in pairs(dynamicMsg) do
-        args.general.args.tab_messages.args[key] = value
+        args.general.args.tab_msgSingleline.args[key] = value
     end
     
     return args
@@ -885,7 +973,7 @@ end
 
 -- Function that get the levels of the instances 
 function RaidPrep:GetInstanceLevel()
-    local values, order = Utils.BuildInstanceLevel(self.db.profile.raid.instance)
+    local values, order = Utils.buildInstanceLevel(self.db.profile.raid.instance)
     local instanceLevel = {}
     for _, item in ipairs(order) do
         instanceLevel[item.key] = item.value
@@ -912,42 +1000,131 @@ function RaidPrep:SetRaidDifficulty()
         return
     end
 
-    local isInRaid, typeMember = self:HasRaidSendPermission()
-    if isInRaid == true then
-        if typeMember == "RAID_WARNING" then
-            if IsRaidLeader() then
-                SetRaidDifficulty(Utils.GetRaidDifficultyIdByKey(instance, instanceLevel))
-                self.lastRaidDifficultyTime = currentTime
-                Utils.printMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["RaidDifficultyChanged"]) .. Utils.GetRaidDifficultyLabelIdByKey(instance, instanceLevel) .. ".")
-            else
-                Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
-            end
-        else
-            Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
-        end
+    local isInRaid, memberType, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        SetRaidDifficulty(Utils.getRaidDifficultyIdByKey(instance, instanceLevel))
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["RaidDifficultyChanged"]) .. Utils.getRaidDifficultyLabelIdByKey(instance, instanceLevel) .. ".")
+        return
+    end
+    
+    if memberType == "LEADER" then
+        SetRaidDifficulty(Utils.getRaidDifficultyIdByKey(instance, instanceLevel))
+        self.lastRaidDifficultyTime = currentTime
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["RaidDifficultyChanged"]) .. Utils.getRaidDifficultyLabelIdByKey(instance, instanceLevel) .. ".")
     else
-        SetRaidDifficulty(Utils.GetRaidDifficultyIdByKey(instance, instanceLevel))
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["RaidDifficultyChanged"]) .. Utils.GetRaidDifficultyLabelIdByKey(instance, instanceLevel) .. ".")
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
     end
 end
 
 -- Function that sets the difficulty of the raid according to the last one configured in the game
-function RaidPrep:SetLastRaidDifficulty(instance)
+function RaidPrep:UpdateRaidDifficultyFromGame(instance)
     if self.db.profile.raid.instanceLevel and self.db.profile.raid.instanceLevel ~= "" then
         self.lastRaidDifficultyId = self.db.profile.raid.instanceLevel
     else
-        self.lastRaidDifficultyId = Utils.GetRaidDifficultyKeyById(nil, 1)
+        self.lastRaidDifficultyId = Utils.getRaidDifficultyKeyById(nil, 1)
     end
-    local difficulty = Utils.GetRaidDifficultyKeyById(nil, GetRaidDifficulty())
+
+    local difficulty = Utils.getRaidDifficultyKeyById(nil, GetRaidDifficulty())
     if self.lastRaidDifficultyId ~= difficulty then
         self.db.profile.raid.instanceLevel = difficulty
     end
+
     if instance and instance == "vaultOfArchavon" then
-        if difficulty == Utils.GetRaidDifficultyKeyById(nil, 3) then
-            self.db.profile.raid.instanceLevel = Utils.GetRaidDifficultyKeyById("vaultOfArchavon", 1)
-        elseif difficulty == Utils.GetRaidDifficultyKeyById(nil, 4) then
-            self.db.profile.raid.instanceLevel = Utils.GetRaidDifficultyKeyById("vaultOfArchavon", 2)
+        if difficulty == Utils.getRaidDifficultyKeyById(nil, 3) then
+            self.db.profile.raid.instanceLevel = Utils.getRaidDifficultyKeyById("vaultOfArchavon", 1)
+        elseif difficulty == Utils.getRaidDifficultyKeyById(nil, 4) then
+            self.db.profile.raid.instanceLevel = Utils.getRaidDifficultyKeyById("vaultOfArchavon", 2)
         end
+    end
+end
+
+function RaidPrep:UpdateLootType(event, ...)
+    if event == "CHAT_MSG_SYSTEM" then
+        local systemMessage = ...
+        
+        local raid10Normal = format(ERR_RAID_DIFFICULTY_CHANGED_S, RAID_DIFFICULTY1)
+        local raid25Normal = format(ERR_RAID_DIFFICULTY_CHANGED_S, RAID_DIFFICULTY2)
+        local raid10Heroic = format(ERR_RAID_DIFFICULTY_CHANGED_S, RAID_DIFFICULTY3)
+        local raid25Heroic = format(ERR_RAID_DIFFICULTY_CHANGED_S, RAID_DIFFICULTY4)
+
+        if systemMessage == raid10Normal or
+            systemMessage == raid25Normal or
+            systemMessage == raid10Heroic or
+            systemMessage == raid25Heroic then
+            self:UpdateRaidDifficultyFromGame()
+            RaidPrep:RefreshDialogIfOpen()
+        end
+    end
+end
+
+function RaidPrep:ConvertToRaid()
+    if GetNumPartyMembers() == 0 then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r No estás en un grupo. No se puede convertir en banda.")
+        return
+    end
+    
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["YouAreInRaid"])
+        return
+    end
+
+    if IsPartyLeader() then
+        ConvertToRaid()
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["GroupConvertedToARaid"])
+    else
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
+    end
+end
+
+function RaidPrep:ChangeLoot()
+    if not self.db or not self.db.profile or not self.db.profile.raid then return end
+
+    local isInRaid, memberType, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
+    local currentLoot = self.db.profile.raid.loot or "master"
+    
+    if memberType == "LEADER" then
+        if currentLoot == "master" then
+            SetLootMethod(currentLoot, UnitName("player"))
+        else
+            SetLootMethod(currentLoot)
+        end 
+
+        local lootypes = Utils.getLootType()
+        Utils.printMessage("|cff00ff00[RaidPrep]|r ".. L["LootChangedTo"] .. lootypes[currentLoot])
+    else
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
+    end
+end
+
+function RaidPrep:UpdateLootTypeFromGame()
+    if not self.db or not self.db.profile or not self.db.profile.raid then return end
+
+    local isInRaid, memberType, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then return end
+    
+    local lootMethod, masterLooterPlayer = GetLootMethod()
+    local validLootTypes = Utils.getLootType()
+
+    if not validLootTypes[lootMethod] then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["LootNotSupported"] .. tostring(lootMethod))
+        return
+    end
+
+    local currentGameLoot = lootMethod
+    local currentDbLoot = self.db.profile.raid.loot or ""
+    if currentDbLoot ~= currentGameLoot then
+        self.db.profile.raid.loot = currentGameLoot
+        RaidPrep:RefreshDialogIfOpen()
     end
 end
 
@@ -991,7 +1168,7 @@ function RaidPrep:BuildSingleLineMessagesArgs(baseOrder)
         args["msgSingleLine" .. idx] = {
             type = "input",
             name = L["OP_MsgSingleLine"] .. " " .. idx,
-            desc = L["TT_MsgSingleLine"],
+            desc = L["TT_AddMessage"],
             order = order,
             width = "double",
             get = function()
@@ -1087,26 +1264,27 @@ function RaidPrep:HasRaidSendPermission()
         inRaid = false
     end
     if not inRaid then
-        return false
+        return false, nil, nil
     end
-    if IsRaidLeader() or IsRaidOfficer() then
-        return true, "RAID_WARNING"
+    if IsRaidLeader() then
+        return true, "LEADER", "RAID_WARNING"
+    elseif IsRaidOfficer() then
+        return true, "OFFICER", "RAID_WARNING"
     else
-        return true, "RAID"
+        return true, "MEMBER", "RAID"
     end
 end
 
 -- Function that sends a message to the band chat, validates it in a raid, and if it has permissions
-function RaidPrep:SendMessageRaid(message, validateRaidWarning)
-    local ok, typeMember = self:HasRaidSendPermission()
-    if not ok then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
-    else
-        if message and typeMember then
-            if validateRaidWarning == false then
-                SendChatMessage(message, typeMember)
-            elseif typeMember == "RAID_WARNING" then
-                SendChatMessage(message, typeMember)
+function RaidPrep:SendMessageRaid(message, validateIsRaidLeaderOrOfficer)
+    local _, memberType, chatType = self:HasRaidSendPermission()
+
+    if message and memberType and chatType then
+        if validateIsRaidLeaderOrOfficer == false then
+            SendChatMessage(message, chatType)
+        else
+            if memberType == "LEADER" or memberType == "OFFICER" then
+                SendChatMessage(message, chatType)
             else
                 Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
             end
@@ -1116,10 +1294,18 @@ end
 
 -- Function that sends a single-line message to the chat
 function RaidPrep:SendMsgSingleLine(text)
-    if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["SingleMessageConfigured"])
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
+
+    if not text or text == "" then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
+        return
+    end
+
     if #text > 255 then
         text = text:sub(1, 255)
     end
@@ -1128,8 +1314,15 @@ end
 
 -- Function that sends a multi-line message to the chat
 function RaidPrep:SendMsgMultiLine(text)
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
     if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoAnnouncementConfigured"])
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
         return
     end
 
@@ -1167,25 +1360,36 @@ function RaidPrep:SendMsgMultiLine(text)
         end
     else
         for _, m in ipairs(msgs) do
-            self:SendMessageRaid(m, true)
+            local status = self:SendMessageRaid(m, true)
+            if not status then
+                return
+            end
         end
     end
 end
 
 -- Function that sends to band chat the buffs paladins should cast
-function RaidPrep:AttemptSendBuffPaladin()
+function RaidPrep:SendBuffPaladin()
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
     local buffPaladinBlessingKings = ""
     local buffPaladinBlessingMight = ""
     local buffPaladinBlessingSanctuary = ""
     local buffPaladinBlessingWisdom = ""
     local buffPaladinSpecific = ""
-    if self.db and self.db.profile then
+    if self.db and self.db.profile and self.db.profile.buffs and self.db.profile.buffs.paladin then
         buffPaladinBlessingKings = self.db.profile.buffs.paladin.blessingKings or ""
         buffPaladinBlessingMight = self.db.profile.buffs.paladin.blessingMight or ""
         buffPaladinBlessingSanctuary = self.db.profile.buffs.paladin.blessingSanctuary or ""
         buffPaladinBlessingWisdom = self.db.profile.buffs.paladin.blessingWisdom or ""
         buffPaladinSpecific = self.db.profile.buffs.paladin.specific or ""
     end
+    
     if (not buffPaladinBlessingKings or buffPaladinBlessingKings == "")
         and (not buffPaladinBlessingMight or buffPaladinBlessingMight == "")
         and (not buffPaladinBlessingSanctuary or buffPaladinBlessingSanctuary == "")
@@ -1194,6 +1398,7 @@ function RaidPrep:AttemptSendBuffPaladin()
         Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffPaladinConfigured"])
         return
     end
+
     local text = ""
     if buffPaladinBlessingSanctuary and buffPaladinBlessingSanctuary ~= ""  then
         text = text .. buffPaladinBlessingSanctuary .. " -> " .. L["OP_BuffPaladinBlessingSanctuary"]
@@ -1223,26 +1428,37 @@ function RaidPrep:AttemptSendBuffPaladin()
         text = text .. buffPaladinSpecific .. " -> " .. L["OP_BuffPaladinBlessingSpecific"]
     end
     text = L["BuffPaladin"] .. ": " .. text
+
     self:SendMessageRaid(text, false)
 end
 
 -- Function that sends to band chat the buffs warriors should cast
-function RaidPrep:AttemptSendBuffWar()
+function RaidPrep:SendBuffWar()
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
     local buffWarBattleShout
     local buffWarCommandingShout
-    if self.db and self.db.profile then
+    if self.db and self.db.profile and self.db.profile.buffs and self.db.profile.buffs.warrior then
         buffWarBattleShout = self.db.profile.buffs.warrior.battleShout or ""
         buffWarCommandingShout = self.db.profile.buffs.warrior.commandingShout or ""
     end
+
     if (not buffWarBattleShout or buffWarBattleShout == "")
         and (not buffWarCommandingShout or buffWarCommandingShout == "") then
         Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffWarConfigured"])
         return
     end
+
     local text = ""
     if buffWarBattleShout and buffWarBattleShout ~= ""  then
         text = text .. buffWarBattleShout .. " -> " .. L["OP_BuffWarBattleShout"]
     end
+
     if buffWarCommandingShout and buffWarCommandingShout ~= ""  then
         if text ~= "" then
             text =  text .. " // "
@@ -1250,23 +1466,32 @@ function RaidPrep:AttemptSendBuffWar()
         text = text .. buffWarCommandingShout .. " -> " .. L["OP_BuffWarCommandingShout"]
     end
     text = L["BuffWar"] .. ": " .. text
+
     self:SendMessageRaid(text, false)
 end
 
 -- Function that sends to the band chat how wizards should focus
-function RaidPrep:AttemptSendBuffMage()
+function RaidPrep:SendBuffMage()
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
     local focusMagicGroup
     local focusMagicStairs
     local player1
     local player2
     local player3
-    if self.db and self.db.profile then
+    if self.db and self.db.profile and self.db.profile.buffs and self.db.profile.buffs.mage then
         focusMagicGroup = self.db.profile.buffs.mage.focusMagicGroup or false
         focusMagicStairs = self.db.profile.buffs.mage.focusMagicStairs or false
         player1 = self.db.profile.buffs.mage.player1 or ""
         player2 = self.db.profile.buffs.mage.player2 or ""
         player3 = self.db.profile.buffs.mage.player3 or ""
     end
+
     if focusMagicStairs == true
         and ((not player1 or player1 == "")
         or (not player2 or player2 == "")
@@ -1274,6 +1499,7 @@ function RaidPrep:AttemptSendBuffMage()
         Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffMageConfigured"])
         return
     end
+
     local text = ""
     if focusMagicGroup == true then
         text = L["MsgBuffMageFocusMagicGroup"]
@@ -1285,7 +1511,91 @@ function RaidPrep:AttemptSendBuffMage()
         text = text .. player1
     end
     text = L["BuffMage"] .. ": " .. text
+
     self:SendMessageRaid(text, false)
+end
+
+function RaidPrep:GetTankClassesRaidMembers()
+    local tankClasses = Utils.getTankClasses()
+    local values = {}
+    values[""] = L["NoneSelected"]
+
+    for _, class in ipairs(tankClasses) do
+        local classMembers = self:GetRaidMemberValues(class)
+        for name, value in pairs(classMembers) do
+            values[name] = value
+        end
+    end
+
+    return values
+end
+
+-- Function that sends a message to the band chat announcing the tanks
+function RaidPrep:SendTankAnnouncement()
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
+    local mainTank
+    local offTank
+    if self.db and self.db.profile and self.db.profile.raid then
+        mainTank = self.db.profile.raid.mainTank or ""
+        offTank = self.db.profile.raid.offTank or ""
+    end
+    
+    if (not mainTank or mainTank == "")
+        and (not offTank or offTank == "") then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoTanksConfigured"])
+        return
+    end
+    
+    local ICONS = {
+        ["square"] = "{rt6}",
+        ["circle"] = "{rt2}",
+    }
+
+    local text = ""
+    if mainTank and mainTank ~= ""  then
+        text = text .. "MT -> " .. ICONS.square .. " " .. mainTank
+        self:MarkRaidMember(mainTank, 6)
+    end
+    if offTank and offTank ~= ""  then
+        if text ~= "" then
+            text =  text .. " // "
+        end
+        text = text .. "OT -> " .. ICONS.circle .. " " .. offTank
+        self:MarkRaidMember(offTank, 2)
+    end
+    text = "Tanks: " .. text
+
+    self:SendMessageRaid(text, false)
+end
+
+-- Function that marks with a band target icon, receives the player's name and the icon ID
+function RaidPrep:MarkRaidMember(playerName, iconId)
+    local isInRaid, memberType, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
+    if memberType == "LEADER" or memberType == "OFFICER" then
+        local numGroupMembers = GetNumRaidMembers()
+        for i = 1, (numGroupMembers or 0) do
+            local unit = "raid" .. i
+            local name = UnitName(unit)
+            if name and name == playerName then
+                SetRaidTarget(unit, iconId) -- Aplica el ícono al jugador
+                return
+            end
+        end
+    else
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+    end
 end
 
 -- Function that obtains raid members filtered by class
@@ -1359,26 +1669,54 @@ function RaidPrep:SanitizeSavedRaidMembers()
 
     local changed = false
 
-    for classToken, fields in pairs(Utils.getPlayerBuffs()) do
-        local currentValues = {}
+    -- Get the list of current players in the raid
+    local currentValues = {}
+    for classToken, _ in pairs(Utils.getPlayerBuffs()) do
         local ok, vals = pcall(function() return self:GetRaidMemberValues(classToken) end)
         if ok and type(vals) == "table" then
             for k, _ in pairs(vals) do
                 currentValues[tostring(k)] = true
             end
         end
+    end
 
+    -- Update the `buffs` table by removing players who are no longer in the raid
+    for classToken, fields in pairs(Utils.getPlayerBuffs()) do
         local dbKey, classTable = Utils.findClassTable(self.db.profile.buffs, classToken)
         if classTable and type(classTable) == "table" then
             for _, field in ipairs(fields) do
                 local val = classTable[field]
                 if val and val ~= "" then
-                    local plain = Utils.plainName(val)
-                    if not currentValues[plain] then
+                    local playerName = Utils.plainName(val)
+                    if not currentValues[playerName] then
                         classTable[field] = ""
                         changed = true
                     end
                 end
+            end
+        end
+    end
+
+    -- Get the tank class players
+    local tankMembers = self:GetTankClassesRaidMembers()
+
+    -- Check and clean ‘mainTank’ and ‘offTank’
+    if self.db.profile.raid then
+        local mainTank = self.db.profile.raid.mainTank
+        if mainTank and mainTank ~= "" then
+            local playerName = Utils.plainName(mainTank)
+            if not tankMembers[playerName] then
+                self.db.profile.raid.mainTank = ""
+                changed = true
+            end
+        end
+
+        local offTank = self.db.profile.raid.offTank
+        if offTank and offTank ~= "" then
+            local playerName = Utils.plainName(offTank)
+            if not tankMembers[playerName] then
+                self.db.profile.raid.offTank = ""
+                changed = true
             end
         end
     end
@@ -1390,10 +1728,18 @@ end
 
 -- Function that sends the instance rules to the band chat
 function RaidPrep:SendMsgRules(text)
-    if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoAnnouncementConfigured"])
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
+
+    if not text or text == "" then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
+        return
+    end
+
     local guildName = self.db.profile.guildName;
     local instance = self.db.profile.raid.instance
     local instanceLevel = self.db.profile.raid.instanceLevel
@@ -1401,9 +1747,10 @@ function RaidPrep:SendMsgRules(text)
         self:SendMessageRaid(guildName, true)
     end
     if instance and instanceLevel then
-        local level = Utils.extractLevelFromKey(instanceLevel)
+        local level = Utils.getRaidDifficultyValueIdByKey(instance, instanceLevel)
         self:SendMessageRaid(L["RulesFor"] .. L[instance] .. " " .. level, true)
     end
+
     RaidPrep:SendMsgMultiLine(text)
 end
 
@@ -1449,7 +1796,7 @@ function RaidPrep:BuildTabPlayersToSearch()
         }
 
         local roleOrder = 1
-        for _, info in ipairs(Utils.GetRoleClassList(role)) do
+        for _, info in ipairs(Utils.getRoleClassList(role)) do
             local key = info.key
             local label = info.label or key
 
@@ -1523,7 +1870,7 @@ function RaidPrep:BuildTabClassAliases()
         }
         order = order + 1
 
-        local roleClasses = Utils.GetRoleClassList(role)
+        local roleClasses = Utils.getRoleClassList(role)
         for _, info in ipairs(roleClasses) do
             local k = info.key
             local label = info.label or k
