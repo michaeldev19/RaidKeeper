@@ -1,13 +1,14 @@
 local AceAddon = LibStub("AceAddon-3.0")
 local AceLocale = LibStub and LibStub("AceLocale-3.0", true)
 
-local RaidPrep = AceAddon:NewAddon("RaidPrep", "AceConsole-3.0", "AceEvent-3.0")
+local RaidPrep = AceAddon:NewAddon("RaidPrep", "AceConsole-3.0", "AceEvent-3.0", "AceTimer-3.0")
 _G.RaidPrep = RaidPrep
 
 local L = AceLocale:GetLocale("RaidPrep")
 
 RaidPrep.lastRaidDifficultyTime = 0
 RaidPrep.lastRaidDifficultyId = Utils.getRaidDifficultyKeyById(nil, 1)
+RaidPrep.automaticAnnouncementTimer = nil
 
 -- Function that initializes the database
 function RaidPrep:GetDefault()
@@ -41,21 +42,26 @@ function RaidPrep:GetDefault()
                     player3 = "",
                 },
             },
+            search = {
+                message = "",
+                text1 = "",
+                text2 = "",
+                uppercase = false,
+                channels = {},
+                interval = 30,
+                duration = 1,
+                tank = {},
+                dps = {},
+                healer = {},
+            },
+            classAliases = {
+                tank = {},
+                dps = {},
+                healer = {},
+            },
             messages = {
                 singleLine = {},
                 multiline = ""
-            },
-            search = {
-                text1 = "",
-                tanks = {},
-                dps = {},
-                healer = {},
-                text2 = ""
-            },
-            classAliases = {
-                tanks = {},
-                dps = {},
-                healer = {},
             },
             rules = {
                 trialCrusader = {
@@ -88,10 +94,10 @@ end
 
 -- Function that builds the main menu
 function RaidPrep:GetMenu()
-    
+
     RaidPrep:UpdateRaidDifficultyFromGame(nil)
     RaidPrep:UpdateLootTypeFromGame()
-    
+
     local args = {}
 
     args.raidControl = {
@@ -121,8 +127,9 @@ function RaidPrep:GetMenu()
                                 set = function(info, value)
                                     self.db.profile.raid.instance = value
                                     self.db.profile.raid.instanceLevel = nil
+                                    RaidPrep:UpdateMsgPlayersToSearch()
                                     RaidPrep:UpdateRaidDifficultyFromGame(value)
-                                    RaidPrep:RefreshDialogWithDelay("tab_raid")
+                                    RaidPrep:RefreshDialogWithDelay("raidControl", "tab_raid")
                                 end,
                             },
                             instanceLevel = {
@@ -137,6 +144,7 @@ function RaidPrep:GetMenu()
                                 get = function() return self.db.profile.raid.instanceLevel end,
                                 set = function(info, value)
                                     self.db.profile.raid.instanceLevel = value
+                                    RaidPrep:UpdateMsgPlayersToSearch()
                                     RaidPrep:SetRaidDifficulty()
                                     RaidPrep:UpdateRaidDifficultyFromGame(nil)
                                 end,
@@ -967,8 +975,33 @@ function RaidPrep:GetMenu()
     for key, value in pairs(dynamicMsg) do
         args.general.args.tab_msgSingleline.args[key] = value
     end
-    
+
     return args
+end
+
+-- Function that validates whether the player is in an band, and whether they are the leader, officer, or member of that instance
+function RaidPrep:HasRaidSendPermission()
+    local inRaid = false
+    if type(IsInRaid) == "function" then
+        inRaid = IsInRaid()
+    elseif type(UnitInRaid) == "function" then
+        inRaid = UnitInRaid("player") or false
+    elseif type(GetNumRaidMembers) == "function" then
+        local n = GetNumRaidMembers()
+        inRaid = (type(n) == "number" and n > 0) or false
+    else
+        inRaid = false
+    end
+    if not inRaid then
+        return false, nil, nil
+    end
+    if IsRaidLeader() then
+        return true, "LEADER", "RAID_WARNING"
+    elseif IsRaidOfficer() then
+        return true, "OFFICER", "RAID_WARNING"
+    else
+        return true, "MEMBER", "RAID"
+    end
 end
 
 -- Function that get the levels of the instances 
@@ -1017,7 +1050,7 @@ function RaidPrep:SetRaidDifficulty()
     end
 end
 
--- Function that sets the difficulty of the raid according to the last one configured in the game
+-- Function that updates the difficulty of the raid in the add-on if it is changed in the game
 function RaidPrep:UpdateRaidDifficultyFromGame(instance)
     if self.db.profile.raid.instanceLevel and self.db.profile.raid.instanceLevel ~= "" then
         self.lastRaidDifficultyId = self.db.profile.raid.instanceLevel
@@ -1039,6 +1072,7 @@ function RaidPrep:UpdateRaidDifficultyFromGame(instance)
     end
 end
 
+-- Function that updates the raid difficulty when the message corresponding to the raid difficulty change that has been made in the game is detected in the chat
 function RaidPrep:UpdateLootType(event, ...)
     if event == "CHAT_MSG_SYSTEM" then
         local systemMessage = ...
@@ -1058,6 +1092,7 @@ function RaidPrep:UpdateLootType(event, ...)
     end
 end
 
+-- Function that converts a group into a band
 function RaidPrep:ConvertToRaid()
     if GetNumPartyMembers() == 0 then
         Utils.printMessage("|cff00ff00[RaidPrep]|r No estás en un grupo. No se puede convertir en banda.")
@@ -1079,6 +1114,7 @@ function RaidPrep:ConvertToRaid()
     end
 end
 
+-- Function that changes the loot type.
 function RaidPrep:ChangeLoot()
     if not self.db or not self.db.profile or not self.db.profile.raid then return end
 
@@ -1105,6 +1141,7 @@ function RaidPrep:ChangeLoot()
     end
 end
 
+-- Function that updates the loot type in the add-on if it is changed in the game
 function RaidPrep:UpdateLootTypeFromGame()
     if not self.db or not self.db.profile or not self.db.profile.raid then return end
 
@@ -1128,153 +1165,6 @@ function RaidPrep:UpdateLootTypeFromGame()
     end
 end
 
--- Function that adds a message
-function RaidPrep:AddSingleMessage(text)
-    if not self.db or not self.db.profile then return end
-    self.db.profile.messages = self.db.profile.messages or {}
-    self.db.profile.messages.singleLine = self.db.profile.messages.singleLine or {}
-
-    table.insert(self.db.profile.messages.singleLine, text or "")
-    
-    self:RegisterOptions()
-    RaidPrep:RefreshDialogWithDelay("tab_messages")
-end
-
--- Function that deletes a message
-function RaidPrep:RemoveSingleMessage(index)
-    if not self.db or not self.db.profile or not index then return end
-    local t = self.db.profile.messages and self.db.profile.messages.singleLine
-    if not t or not t[index] then return end
-
-    table.remove(t, index)
-
-    self:RegisterOptions()
-    RaidPrep:RefreshDialogWithDelay("tab_messages")
-end
-
--- Function that builds options for adding multiple one-line messages
-function RaidPrep:BuildSingleLineMessagesArgs(baseOrder)
-    baseOrder = baseOrder or 100
-
-    local args = {}
-    local messages = {}
-    if self.db and self.db.profile and self.db.profile.messages and type(self.db.profile.messages.singleLine) == "table" then
-        messages = self.db.profile.messages.singleLine
-    end
-
-    local order = baseOrder
-    for i = 1, #messages do
-        local idx = i
-        args["msgSingleLine" .. idx] = {
-            type = "input",
-            name = L["OP_MsgSingleLine"] .. " " .. idx,
-            desc = L["TT_AddMessage"],
-            order = order,
-            width = "double",
-            get = function()
-                if not RaidPrep.db or not RaidPrep.db.profile or not RaidPrep.db.profile.messages then return "" end
-                local tbl = RaidPrep.db.profile.messages.singleLine
-                return (tbl and tbl[idx]) and tostring(tbl[idx]) or ""
-            end,
-            set = function(info, value)
-                if not RaidPrep.db or not RaidPrep.db.profile then return end
-                RaidPrep.db.profile.messages = RaidPrep.db.profile.messages or {}
-                RaidPrep.db.profile.messages.singleLine = RaidPrep.db.profile.messages.singleLine or {}
-                RaidPrep.db.profile.messages.singleLine[idx] = value
-            end,
-        }
-        order = order + 1
-
-        args["launch_msgSingleLine" .. idx] = {
-            type = "execute",
-            name = L["Launch"],
-            order = order,
-            width = "half",
-            func = function()
-                local text = ""
-                if RaidPrep.db and RaidPrep.db.profile and RaidPrep.db.profile.messages and RaidPrep.db.profile.messages.singleLine then
-                    text = RaidPrep.db.profile.messages.singleLine[idx] or ""
-                end
-                RaidPrep:SendMsgSingleLine(text)
-            end,
-        }
-        order = order + 1
-
-        args["remove_msgSingleLine" .. idx] = {
-            type = "execute",
-            name = L["Remove"],
-            order = order,
-            width = "half",
-            func = function()
-                RaidPrep:RemoveSingleMessage(idx)
-            end,
-        }
-        order = order + 1
-    end
-
-    args["msgSingleLine_separator1"] = {
-        type = "description",
-        name = " ",
-        order = order,
-        width = "full",
-    }
-    order = order + 1
-
-    args["msgSingleLine_space"] = {
-        type = "description",
-        name = " ",
-        order = order,
-        width = "default",
-    }
-    order = order + 1
-
-    args["add_msgSingleLine"] = {
-        type = "execute",
-        name = L["AddMessage"],
-        order = order,
-        width = "default",
-        func = function()
-            RaidPrep:AddSingleMessage("")
-        end,
-    }
-    order = order + 1
-
-    args["msgSingleLine_separator2"] = {
-        type = "description",
-        name = " ",
-        order = order,
-        width = "full",
-    }
-    order = order + 1
-
-    return args
-end
-
--- Function that validates if the player is in a raid and if they have permissions
-function RaidPrep:HasRaidSendPermission()
-    local inRaid = false
-    if type(IsInRaid) == "function" then
-        inRaid = IsInRaid()
-    elseif type(UnitInRaid) == "function" then
-        inRaid = UnitInRaid("player") or false
-    elseif type(GetNumRaidMembers) == "function" then
-        local n = GetNumRaidMembers()
-        inRaid = (type(n) == "number" and n > 0) or false
-    else
-        inRaid = false
-    end
-    if not inRaid then
-        return false, nil, nil
-    end
-    if IsRaidLeader() then
-        return true, "LEADER", "RAID_WARNING"
-    elseif IsRaidOfficer() then
-        return true, "OFFICER", "RAID_WARNING"
-    else
-        return true, "MEMBER", "RAID"
-    end
-end
-
 -- Function that sends a message to the band chat, validates it in a raid, and if it has permissions
 function RaidPrep:SendMessageRaid(message, validateIsRaidLeaderOrOfficer)
     local _, memberType, chatType = self:HasRaidSendPermission()
@@ -1287,82 +1177,6 @@ function RaidPrep:SendMessageRaid(message, validateIsRaidLeaderOrOfficer)
                 SendChatMessage(message, chatType)
             else
                 Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
-            end
-        end
-    end
-end
-
--- Function that sends a single-line message to the chat
-function RaidPrep:SendMsgSingleLine(text)
-    local isInRaid, _, _ = self:HasRaidSendPermission()
-
-    if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
-        return
-    end
-
-    if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
-        return
-    end
-
-    if #text > 255 then
-        text = text:sub(1, 255)
-    end
-    self:SendMessageRaid(text, false)
-end
-
--- Function that sends a multi-line message to the chat
-function RaidPrep:SendMsgMultiLine(text)
-    local isInRaid, _, _ = self:HasRaidSendPermission()
-
-    if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
-        return
-    end
-
-    if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
-        return
-    end
-
-    text = text:gsub("\r\n", "\n"):gsub("\r", "\n")
-
-    local lines = {}
-    local pos = 1
-    while true do
-        local s, e = text:find("\n", pos, true)
-        if not s then
-            table.insert(lines, text:sub(pos))
-            break
-        end
-        table.insert(lines, text:sub(pos, s - 1))
-        pos = e + 1
-    end
-    
-    local msgs = {}
-    for _, line in ipairs(lines) do
-        if not line:match("^%s*$") then
-            if #line > 255 then
-                line = line:sub(1, 255)
-            end
-            table.insert(msgs, line)
-        end
-    end
-
-    local delayStep = 0.25
-    if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
-        for i, m in ipairs(msgs) do
-            local d = delayStep * (i - 1)
-            C_Timer.After(d, function()
-                self:SendMessageRaid(m, true)
-            end)
-        end
-    else
-        for _, m in ipairs(msgs) do
-            local status = self:SendMessageRaid(m, true)
-            if not status then
-                return
             end
         end
     end
@@ -1515,6 +1329,7 @@ function RaidPrep:SendBuffMage()
     self:SendMessageRaid(text, false)
 end
 
+-- Function that returns the players in the band who can be tanks
 function RaidPrep:GetTankClassesRaidMembers()
     local tankClasses = Utils.getTankClasses()
     local values = {}
@@ -1726,41 +1541,12 @@ function RaidPrep:SanitizeSavedRaidMembers()
     end
 end
 
--- Function that sends the instance rules to the band chat
-function RaidPrep:SendMsgRules(text)
-    local isInRaid, _, _ = self:HasRaidSendPermission()
-
-    if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
-        return
-    end
-
-    if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
-        return
-    end
-
-    local guildName = self.db.profile.guildName;
-    local instance = self.db.profile.raid.instance
-    local instanceLevel = self.db.profile.raid.instanceLevel
-    if guildName then
-        self:SendMessageRaid(guildName, true)
-    end
-    if instance and instanceLevel then
-        local level = Utils.getRaidDifficultyValueIdByKey(instance, instanceLevel)
-        self:SendMessageRaid(L["RulesFor"] .. L[instance] .. " " .. level, true)
-    end
-
-    RaidPrep:SendMsgMultiLine(text)
-end
-
 -- Function that build the search players tab
 function RaidPrep:BuildTabPlayersToSearch()
-    local roles = { "tanks", "dps", "healer" }
     local args = {}
     local order = 1
 
-    args["descMsgSearch"] = {
+    args["descMsg"] = {
         type = "description",
         name = L["DescMsgSearch"],
         order = order,
@@ -1768,23 +1554,152 @@ function RaidPrep:BuildTabPlayersToSearch()
     }
     order = order + 1
 
-    args["searchText1"] = {
-        type = "input",
-        name = L["OP_SearchText1"],
-        desc = L["TT_SearchText1"],
+    args["space1"] = {
+        type = "description",
+        name = " ",
         order = order,
         width = "full",
-        get = function() return self.db.profile.search.text1 end,
-        set = function(info, value) self.db.profile.search.text1 = value end,
     }
     order = order + 1
 
+    args["row1"] = {
+        type = "group",
+        inline = true,
+        name = L["PreviewMessage"],
+        order = order,
+        args = {
+            message = {
+                type = "description",
+                name = function ()
+                    return RaidPrep.db.profile.search.message or ""
+                end,
+                order = 1,
+                width = "full",
+            },
+            space2 = {
+                type = "description",
+                name = " ",
+                order = order,
+                width = "full",
+            },
+            charCount = {
+                type = "description",
+                name = function()
+                    local maxCharacters = 255
+                    local currentMessage = RaidPrep.db.profile.search.message or ""
+                    local remainingCharacters = maxCharacters - #currentMessage -- Calcula los caracteres restantes
+                    if remainingCharacters >= 0 then
+                        return L["CharacteresRemaining"] .. remainingCharacters
+                    else
+                        return L["ExceededCharacterLimit"] .. math.abs(remainingCharacters) .. L["Characters"]
+                    end
+                end,
+                fontSize = "small",
+                order = 3,
+                width = "full",
+            }
+        },
+    }
+    order = order + 1
+
+    args["uppercaseMessage"] = {
+        type = "toggle",
+        name = L["OP_UppercaseMessage"],
+        desc = L["TT_UppercaseMessage"],
+        order = order,
+        width = "default",
+        get = function() return RaidPrep.db.profile.search.uppercase end,
+        set = function(info, value)
+            RaidPrep.db.profile.search.uppercase = value
+            RaidPrep:UpdateMsgPlayersToSearch()
+        end,
+    }
+    order = order + 1
+
+    args["cleanMessage"] = {
+        type = "execute",
+        name = L["OP_ResetMessage"],
+        desc = L["TT_ResetMessage"],
+        order = order,
+        width = "default",
+        func = function()
+            if not RaidPrep.db or not RaidPrep.db.profile or not RaidPrep.db.profile.search then return end
+            local roles = { "tank", "dps", "healer" }
+            for _, role in ipairs(roles) do
+                if RaidPrep.db.profile.search[role] then
+                    for key, value in pairs(RaidPrep.db.profile.search[role]) do
+                        RaidPrep.db.profile.search[role][key] = false
+                    end
+                end
+            end
+            RaidPrep.db.profile.search.text1 = ""
+            RaidPrep.db.profile.search.text2 = ""
+            RaidPrep:UpdateMsgPlayersToSearch()
+        end,
+    }
+    order = order + 1
+
+    args["copyMessage"] = {
+        type = "execute",
+        name = L["OP_CopyMessage"],
+        desc = L["TT_CopyMessage"],
+        order = order,
+        width = "default",
+        func = function()
+            if not RaidPrep.db or not RaidPrep.db.profile or not RaidPrep.db.profile.search then return end
+            local message = RaidPrep.db.profile.search.message or ""
+            Utils.copyToClipboard(message)
+        end,
+    }
+    order = order + 1
+
+    args["space3"] = {
+        type = "description",
+        name = " ",
+        order = order,
+        width = "full",
+    }
+    order = order + 1
+
+    args["row2"] = {
+        type = "group",
+        inline = true,
+        name = "Anunciar Mensaje",
+        order = order,
+        args = RaidPrep:BuildAnnounceMessage()
+    }
+    order = order + 1
+
+    args["space4"] = {
+        type = "description",
+        name = " ",
+        order = order,
+        width = "full",
+    }
+    order = order + 1
+
+    args["row3"] = {
+        type = "group",
+        inline = true,
+        name = L["ComposeMessage"],
+        order = order,
+        args = RaidPrep:BuildComposeMessage()
+    }
+
+    return args
+end
+
+-- Function that builds the compose message section
+function RaidPrep:BuildComposeMessage()
+    local roles = { "tank", "dps", "healer" }
+    local args = {}
+    local order = 1
     for _, role in ipairs(roles) do
         local roleName = ''
         if role == "dps" then
-            roleName = Utils.normalizeTextByType(role, "upper")
+            roleName = Utils.normalizeText(role, "upper")
         else
-            roleName = Utils.normalizeTextByType(role, "capitalize")
+            roleName = Utils.normalizeText(role, "capitalize")
         end
         
         args["row" .. roleName] = {
@@ -1817,6 +1732,7 @@ function RaidPrep:BuildTabPlayersToSearch()
                     RaidPrep.db.profile.search = RaidPrep.db.profile.search or {}
                     RaidPrep.db.profile.search[role] = RaidPrep.db.profile.search[role] or {}
                     RaidPrep.db.profile.search[role][key] = value and true or false
+                    RaidPrep:UpdateMsgPlayersToSearch()
                 end,
             }
             roleOrder = roleOrder + 1
@@ -1825,24 +1741,286 @@ function RaidPrep:BuildTabPlayersToSearch()
         order = order + 1
     end
 
-    args["searchText2"] = {
+    args["text1"] = {
+        type = "input",
+        name = L["OP_SearchText1"],
+        desc = L["TT_SearchText1"],
+        order = order,
+        width = "default",
+        get = function() return self.db.profile.search.text1 end,
+        set = function(info, value)
+            self.db.profile.search.text1 = value
+            RaidPrep:UpdateMsgPlayersToSearch()
+        end,
+    }
+    order = order + 1
+
+    args["text2"] = {
         type = "input",
         name = L["OP_SearchText2"],
         desc = L["TT_SearchText2"],
         order = order,
-        width = "full",
+        width = "double",
         get = function() return self.db.profile.search.text2 end,
-        set = function(info, value) self.db.profile.search.text2 = value end,
+        set = function(info, value)
+            self.db.profile.search.text2 = value
+            RaidPrep:UpdateMsgPlayersToSearch()
+        end,
     }
     order = order + 1
 
     return args
 end
 
+-- Function that builds the announce message section
+function RaidPrep:BuildAnnounceMessage()
+    local args = {}
+    local order = 1
+
+    args["row1"] = {
+        type = "group",
+        inline = true,
+        name = L["Channels"],
+        order = order,
+        args = {},
+    }
+    order = order + 1
+
+    local channels = { GetChannelList() }
+    for i = 1, #channels, 2 do
+        local channelID = channels[i]
+        local channelName = channels[i+1]
+
+        args["row1"].args["channel_"..channelID] = {
+            type = "toggle",
+            name = channelName,
+            desc = L["TT_Channels"] .. channelName,
+            order = order,
+            get = function(info)
+                return self.db.profile.search.channels[tostring(channelID)] 
+            end,
+            set = function(info, value)
+                self.db.profile.search.channels[tostring(channelID)] = value 
+            end,
+        }
+
+        order = order + 1
+    end
+
+    args["row1"].args["guild_channel"] = {
+        type = "toggle",
+        name = L["OP_GuildChannel"],
+        desc = L["TT_GuildChannel"],
+        order = order,
+        get = function(info) 
+            return self.db.profile.search.channels["guild"] 
+        end,
+        set = function(info, value) 
+            self.db.profile.search.channels["guild"] = value 
+        end,
+    }
+    order = order + 1
+
+    args["row1"].args["yell_channel"] = {
+        type = "toggle",
+        name = L["OP_YellChannel"],
+        desc = L["TT_YellChannel"],
+        order = order,
+        get = function(info) 
+            return self.db.profile.search.channels["yell"] 
+        end,
+        set = function(info, value) 
+            self.db.profile.search.channels["yell"] = value 
+        end,
+    }
+    order = order + 1
+
+    args["interval"] = {
+        type = "range",
+        name = L["OP_Interval"],
+        desc = L["TT_Interval"],
+        order = order,
+        width = "default",
+        min = 10,
+        max = 120,
+        step = 10,
+        get = function() return self.db.profile.search.interval or 30 end,
+        set = function(info, value)
+            self.db.profile.search.interval = value
+        end,
+    }
+    order = order + 1
+
+    args["duration"] = {
+        type = "range",
+        name = L["OP_Duration"],
+        desc = L["TT_Duration"],
+        order = order,
+        width = "default",
+        min = 1,
+        max = 10,
+        step = 1,
+        get = function() return self.db.profile.search.duration or 1 end,
+        set = function(info, value)
+            self.db.profile.search.duration = value
+        end,
+    }
+    order = order + 1
+
+    args["startAnnouncement"] = {
+        type = "execute",
+        name = function()
+            if self.automaticAnnouncementTimer then
+                return L["Stop"]
+            else
+                return L["Start"]
+            end
+        end,
+        desc = function()
+            if self.automaticAnnouncementTimer then
+                return L["TT_Stop"]
+            else
+                return L["TT_Start"]
+            end
+        end,
+        order = order,
+        width = "default",
+        func = function()
+            if self.automaticAnnouncementTimer then
+                RaidPrep:StopAutomaticAnnouncements()
+            else
+                RaidPrep:StartAutomaticAnnouncements()
+            end
+        end,
+    }
+    order = order + 1
+
+    return args
+end
+
+-- Function that starts the automatic announcements, sends the message to the selected channels every X seconds for Y minutes
+function RaidPrep:StartAutomaticAnnouncements()
+    if not self.db or not self.db.profile or not self.db.profile.search then return end
+
+    if self.automaticAnnouncementTimer then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementAlreadyInProgress"])
+        return
+    end
+
+    local interval = self.db.profile.search.interval or 30
+    local duration = self.db.profile.search.duration or 1
+
+    local totalTime = duration * 60
+    local elapsedTime = 0
+
+    Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementStarted"])
+
+    local function sendAnnouncement()
+        local message = self.db.profile.search.message or ""
+        for channel, enabled in pairs(self.db.profile.search.channels) do
+            if enabled then
+                if channel == "guild" then
+                    SendChatMessage(message, "GUILD")
+                elseif channel == "yell" then
+                    SendChatMessage(message, "YELL")
+                else
+                    local channelID = tonumber(channel)
+                    if channelID then
+                        SendChatMessage(message, "CHANNEL", nil, channelID)
+                    end
+                end
+            end
+        end
+    end
+
+    sendAnnouncement()
+    elapsedTime = elapsedTime + interval
+
+    self.automaticAnnouncementTimer = self:ScheduleRepeatingTimer(function()
+        if elapsedTime >= totalTime then
+            Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementFinished"])
+            self:CancelTimer(self.automaticAnnouncementTimer)
+            self.automaticAnnouncementTimer = nil
+            LibStub("AceConfigRegistry-3.0"):NotifyChange("RaidPrep")
+            return
+        end
+
+        sendAnnouncement()
+        elapsedTime = elapsedTime + interval
+    end, interval)
+
+    LibStub("AceConfigRegistry-3.0"):NotifyChange("RaidPrep")
+end
+
+-- Function that stops the automatic announcements
+function RaidPrep:StopAutomaticAnnouncements()
+    if self.automaticAnnouncementTimer then
+        self:CancelTimer(self.automaticAnnouncementTimer)
+        self.automaticAnnouncementTimer = nil
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementStopped"])
+        LibStub("AceConfigRegistry-3.0"):NotifyChange("RaidPrep")
+    end
+end
+
+-- Function that listens to channel notices to update the channels list in case of changes
+function RaidPrep:OnChannelNotice(event, msg, channelName)
+    self:RegisterOptions()
+    RaidPrep:RefreshDialogWithDelay("raidControl", "tab_search")
+end
+
+-- Function that updates the message to search for players
+function RaidPrep:UpdateMsgPlayersToSearch()
+    if not self.db or not self.db.profile or not self.db.profile.search then return end
+
+    local finalMessage = L["Assembly"]
+    if self.db.profile.raid.instance then
+        finalMessage = finalMessage .. " " .. Utils.getInstanceValueByKey(self.db.profile.raid.instance)
+    end
+    if self.db.profile.raid.instance and self.db.profile.raid.instanceLevel then
+        finalMessage = finalMessage .. " " .. Utils.getRaidDifficultyValueIdByKey(self.db.profile.raid.instance, self.db.profile.raid.instanceLevel)
+    end
+
+    if self.db.profile.search.text1 and self.db.profile.search.text1 ~= "" then
+        finalMessage = finalMessage .. " " .. self.db.profile.search.text1
+    end
+
+    local roles = { "tank", "dps", "healer" }
+    local roleMessages = {}
+    for _, role in ipairs(roles) do
+        local roleClasses = Utils.getRoleClassList(role)
+        local classList = {}
+        for _, classInfo in ipairs(roleClasses) do
+            local key = classInfo.key
+            if self.db.profile.search[role] and self.db.profile.search[role][key] then
+                local alias = self.db.profile.classAliases and self.db.profile.classAliases[key] or nil
+                table.insert(classList, alias or classInfo.label)
+            end
+        end
+        if #classList > 0 then
+            table.insert(roleMessages, ", " .. role .. " ( " .. table.concat(classList, " - ") .. " )")
+        end
+    end
+
+    if #roleMessages > 0 then
+        finalMessage = finalMessage .. L["Need"]
+        finalMessage = finalMessage .. table.concat(roleMessages, "")
+    end
+
+    if self.db.profile.search.text2 and self.db.profile.search.text2 ~= "" then
+        finalMessage = finalMessage .. " - " .. self.db.profile.search.text2
+    end
+
+    if self.db.profile.search.uppercase == true then
+        finalMessage = Utils.normalizeText(finalMessage, "upper")
+    end
+
+    self.db.profile.search.message = finalMessage
+end
+
 -- Function that build the class alias tab
 function RaidPrep:BuildTabClassAliases()
-    local roles = { "tanks", "dps", "healer" }
-    
+    local roles = { "tank", "dps", "healer" }
+
     local args = {}
     local order = 1
 
@@ -1858,9 +2036,9 @@ function RaidPrep:BuildTabClassAliases()
 
         local roleName = ''
         if role == "dps" then
-            roleName = Utils.normalizeTextByType(role, "upper")
+            roleName = Utils.normalizeText(role, "upper")
         else
-            roleName = Utils.normalizeTextByType(role, "capitalize")
+            roleName = Utils.normalizeText(role, "capitalize")
         end
 
         args[role .. "_header"] = {
@@ -1893,6 +2071,7 @@ function RaidPrep:BuildTabClassAliases()
                     RaidPrep.db.profile = RaidPrep.db.profile or {}
                     RaidPrep.db.profile.classAliases = RaidPrep.db.profile.classAliases or {}
                     RaidPrep.db.profile.classAliases[k] = tostring(value or "")
+                    RaidPrep:UpdateMsgPlayersToSearch()
                 end,
             }
 
@@ -1933,4 +2112,230 @@ function RaidPrep:BuildTabClassAliases()
     order = order + 1
 
     return args
+end
+
+-- Function that adds a new simple message
+function RaidPrep:AddSingleMessage(text)
+    if not self.db or not self.db.profile then return end
+    self.db.profile.messages = self.db.profile.messages or {}
+    self.db.profile.messages.singleLine = self.db.profile.messages.singleLine or {}
+
+    table.insert(self.db.profile.messages.singleLine, text or "")
+
+    self:RegisterOptions()
+    RaidPrep:RefreshDialogWithDelay("general", "tab_msgSingleline")
+end
+
+-- Function that deletes a single message
+function RaidPrep:RemoveSingleMessage(index)
+    if not self.db or not self.db.profile or not index then return end
+    local t = self.db.profile.messages and self.db.profile.messages.singleLine
+    if not t or not t[index] then return end
+
+    table.remove(t, index)
+
+    self:RegisterOptions()
+    RaidPrep:RefreshDialogWithDelay("general", "tab_msgSingleline")
+end
+
+-- Function that builds options for adding multiple one-line messages
+function RaidPrep:BuildSingleLineMessagesArgs(baseOrder)
+    baseOrder = baseOrder or 100
+
+    local args = {}
+    local messages = {}
+    if self.db and self.db.profile and self.db.profile.messages and type(self.db.profile.messages.singleLine) == "table" then
+        messages = self.db.profile.messages.singleLine
+    end
+
+    local order = baseOrder
+    for i = 1, #messages do
+        local idx = i
+        args["msgSingleLine" .. idx] = {
+            type = "input",
+            name = L["OP_MsgSingleLine"] .. " " .. idx,
+            desc = L["TT_AddMessage"],
+            order = order,
+            width = "double",
+            get = function()
+                if not RaidPrep.db or not RaidPrep.db.profile or not RaidPrep.db.profile.messages then return "" end
+                local tbl = RaidPrep.db.profile.messages.singleLine
+                return (tbl and tbl[idx]) and tostring(tbl[idx]) or ""
+            end,
+            set = function(info, value)
+                if not RaidPrep.db or not RaidPrep.db.profile then return end
+                RaidPrep.db.profile.messages = RaidPrep.db.profile.messages or {}
+                RaidPrep.db.profile.messages.singleLine = RaidPrep.db.profile.messages.singleLine or {}
+                RaidPrep.db.profile.messages.singleLine[idx] = value
+            end,
+        }
+        order = order + 1
+
+        args["launch_msgSingleLine" .. idx] = {
+            type = "execute",
+            name = L["Launch"],
+            order = order,
+            width = "half",
+            func = function()
+                local text = ""
+                if RaidPrep.db and RaidPrep.db.profile and RaidPrep.db.profile.messages and RaidPrep.db.profile.messages.singleLine then
+                    text = RaidPrep.db.profile.messages.singleLine[idx] or ""
+                end
+                RaidPrep:SendMsgSingleLine(text)
+            end,
+        }
+        order = order + 1
+
+        args["remove_msgSingleLine" .. idx] = {
+            type = "execute",
+            name = L["Remove"],
+            order = order,
+            width = "half",
+            func = function()
+                RaidPrep:RemoveSingleMessage(idx)
+            end,
+        }
+        order = order + 1
+    end
+
+    args["msgSingleLine_separator1"] = {
+        type = "description",
+        name = " ",
+        order = order,
+        width = "full",
+    }
+    order = order + 1
+
+    args["msgSingleLine_space"] = {
+        type = "description",
+        name = " ",
+        order = order,
+        width = "default",
+    }
+    order = order + 1
+
+    args["add_msgSingleLine"] = {
+        type = "execute",
+        name = L["AddMessage"],
+        order = order,
+        width = "default",
+        func = function()
+            RaidPrep:AddSingleMessage("")
+        end,
+    }
+    order = order + 1
+
+    args["msgSingleLine_separator2"] = {
+        type = "description",
+        name = " ",
+        order = order,
+        width = "full",
+    }
+    order = order + 1
+
+    return args
+end
+
+-- Function that sends a single-line message to the chat
+function RaidPrep:SendMsgSingleLine(text)
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
+    if not text or text == "" then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
+        return
+    end
+
+    if #text > 255 then
+        text = text:sub(1, 255)
+    end
+    self:SendMessageRaid(text, false)
+end
+
+-- Function that sends a multi-line message to the chat
+function RaidPrep:SendMsgMultiLine(text)
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
+    if not text or text == "" then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
+        return
+    end
+
+    text = text:gsub("\r\n", "\n"):gsub("\r", "\n")
+
+    local lines = {}
+    local pos = 1
+    while true do
+        local s, e = text:find("\n", pos, true)
+        if not s then
+            table.insert(lines, text:sub(pos))
+            break
+        end
+        table.insert(lines, text:sub(pos, s - 1))
+        pos = e + 1
+    end
+    
+    local msgs = {}
+    for _, line in ipairs(lines) do
+        if not line:match("^%s*$") then
+            if #line > 255 then
+                line = line:sub(1, 255)
+            end
+            table.insert(msgs, line)
+        end
+    end
+
+    local delayStep = 0.25
+    if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+        for i, m in ipairs(msgs) do
+            local d = delayStep * (i - 1)
+            C_Timer.After(d, function()
+                self:SendMessageRaid(m, true)
+            end)
+        end
+    else
+        for _, m in ipairs(msgs) do
+            local status = self:SendMessageRaid(m, true)
+            if not status then
+                return
+            end
+        end
+    end
+end
+
+-- Function that sends the instance rules to the band chat
+function RaidPrep:SendMsgRules(text)
+    local isInRaid, _, _ = self:HasRaidSendPermission()
+
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+
+    if not text or text == "" then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
+        return
+    end
+
+    local guildName = self.db.profile.guildName;
+    local instance = self.db.profile.raid.instance
+    local instanceLevel = self.db.profile.raid.instanceLevel
+    if guildName then
+        self:SendMessageRaid(guildName, true)
+    end
+    if instance and instanceLevel then
+        local level = Utils.getRaidDifficultyValueIdByKey(instance, instanceLevel)
+        self:SendMessageRaid(L["RulesFor"] .. L[instance] .. " " .. level, true)
+    end
+
+    RaidPrep:SendMsgMultiLine(text)
 end

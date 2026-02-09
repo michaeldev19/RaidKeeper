@@ -22,6 +22,7 @@ local C_Timer = C_Timer
 local PARENT_DISPLAY_NAME = "RaidPrep"
 local DIALOG_NAME = "RaidPrepDialog"
 
+-- Function that initializes the add-on, registers the events and the options panel
 function RaidPrep:OnInitialize()
     self.db = AceDB:New("RaidPrep_DB", RaidPrep:GetDefault(), "Default")
 
@@ -31,6 +32,7 @@ function RaidPrep:OnInitialize()
     self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnRosterChanged")
     self:RegisterEvent("PARTY_LOOT_METHOD_CHANGED", "UpdateLootTypeFromGame")
     self:RegisterEvent("CHAT_MSG_SYSTEM", "UpdateLootType")
+    self:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE", "OnChannelNotice")
 
     self:RegisterOptions()
 
@@ -53,6 +55,7 @@ if not AceAddon then
     RaidPrep:OnInitialize()
 end
 
+-- Function that registers the options panel
 function RaidPrep:RegisterOptions()
     if RaidPrep.optionsRegistered then return end
 
@@ -86,8 +89,8 @@ function RaidPrep:RegisterOptions()
     RaidPrep.optionsRegistered = true
 end
 
+-- Function that opens the options panel, if it's already open it will close it
 function RaidPrep:OpenConfig()
-
     function RaidPrep:OpenConfig()
         local open = false
         if AceConfigDialog.OpenFrames and AceConfigDialog.OpenFrames[DIALOG_NAME] then
@@ -128,6 +131,7 @@ function RaidPrep:RefreshDialogIfOpen()
     end
 end
 
+-- Function that listens to roster changes to sanitize the saved raid members and refresh the options panel if it's open
 function RaidPrep:OnRosterChanged(...)
     RaidPrep:SanitizeSavedRaidMembers()
     self:RefreshDialogIfOpen()
@@ -145,8 +149,8 @@ local function getOpenFramesKeys()
     return keys
 end
 
--- Reopen the options panel if it was open before
-function RaidPrep:RefreshDialogWithDelay(tab)
+-- Function that closes and reopens the options panel with a delay to ensure it works correctly
+function RaidPrep:RefreshDialogWithDelay(option, tab)
     if not AceConfigDialog then return end
 
     local openKeys = getOpenFramesKeys()
@@ -170,7 +174,7 @@ function RaidPrep:RefreshDialogWithDelay(tab)
 
     local reopen = function()
         pcall(function() AceConfigDialog:Open(DIALOG_NAME) end)
-        pcall(function() AceConfigDialog:SelectGroup(DIALOG_NAME, "general", tab) end)
+        pcall(function() AceConfigDialog:SelectGroup(DIALOG_NAME, option, tab) end)
     end
 
     if type(C_Timer) == "table" and type(C_Timer.After) == "function" then

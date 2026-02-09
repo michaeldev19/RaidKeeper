@@ -3,15 +3,44 @@ local L = AceLocale:GetLocale("RaidPrep")
 
 Utils = {}
 
--- Function that obtains instances
+local instances = {
+    trialOfTheCrusader = {
+        value = L["initialsTrialOfTheCrusader"],
+        label = L["trialOfTheCrusader"],
+    },
+    vaultOfArchavon = {
+        value = L["initialsVaultOfArchavon"],
+        label = L["vaultOfArchavon"],
+    },
+    icecrownCitadel = {
+        value = L["initialsIcecrownCitadel"],
+        label = L["icecrownCitadel"],
+    },
+    theRubySanctum = {
+        value = L["initialsTheRubySanctum"],
+        label = L["theRubySanctum"],
+    },
+}
+
+-- Function that obtains the list of instances
 function Utils.getInstances()
     local values = {}
     values[""] = L["NoneSelected"]
-    values["trialOfTheCrusader"] = L["trialOfTheCrusader"]
-    values["vaultOfArchavon"] = L["vaultOfArchavon"]
-    values["icecrownCitadel"] = L["icecrownCitadel"]
-    values["theRubySanctum"] = L["theRubySanctum"]
+    for key, instance in pairs(instances) do
+        if instance.label and instance.value then
+            values[key] = instance.label
+        end
+    end
     return values
+end
+
+-- Function that returns the value of the instance by key
+function Utils.getInstanceValueByKey(key)
+    if instances[key] and instances[key].value then
+        return instances[key].value
+    else
+        return nil
+    end
 end
 
 local instanceLevel = {
@@ -162,7 +191,7 @@ end
 -- Function that obtains the list of class roles
 function Utils.getRoleClassList(role)
     local MAP = {
-        tanks = {
+        tank = {
             { key = "paladin_tank", name="PALADIN", label = L["ClassPaladinTank"] },
             { key = "deathknight_tank", name="DEATHKNIGHT", label = L["ClassDeathknightTank"] },
             { key = "warrior_tank", name="WARRIOR", label = L["ClassWarriorTank"] },
@@ -229,7 +258,8 @@ function Utils.normalizeKey(s)
     return s
 end
 
-function Utils.normalizeTextByType(text, type)
+-- Function that normalizes a text, receives the text and the type to be changed as parameters
+function Utils.normalizeText(text, type)
     if not text then return "" end
     if not type then return text end
     if type == "lower" then
@@ -267,7 +297,7 @@ end
 -- Function that obtains tank classes
 function Utils.getTankClasses()
     local tankClasses = {}
-    local tankRole = Utils.getRoleClassList("tanks")
+    local tankRole = Utils.getRoleClassList("tank")
 
     for _, classInfo in ipairs(tankRole) do
         if classInfo.name and not tankClasses[classInfo.name] then
@@ -283,5 +313,31 @@ function Utils.getTankClasses()
     return result
 end
 
+-- FUnction that copies a text to the clipboard using a popup dialog
+function Utils.copyToClipboard(text)
+    if not text then return end
 
-return Utils
+    if type(text) ~= "string" then
+        text = tostring(text)
+    end
+
+    StaticPopupDialogs["COPY_TO_CLIPBOARD"] = {
+        text = L["DescCopyMessage"],
+        button1 = L["Close"],
+        hasEditBox = 1,
+        editBoxWidth = 350,
+        OnShow = function(self)
+            self.editBox:SetText(text)
+            self.editBox:HighlightText()
+            self.editBox:SetFocus()
+        end,
+        EditBoxOnEscapePressed = function(self)
+            self:GetParent():Hide()
+        end,
+        timeout = 30,
+        whileDead = 1,
+        hideOnEscape = 1,
+        preferredIndex = 3,
+    }
+    StaticPopup_Show("COPY_TO_CLIPBOARD")
+end
