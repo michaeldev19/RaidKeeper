@@ -31,7 +31,7 @@ function RaidPrep:OnInitialize()
     self:RegisterEvent("PARTY_MEMBERS_CHANGED", "OnRosterChanged")
     self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnRosterChanged")
     self:RegisterEvent("PARTY_LOOT_METHOD_CHANGED", "UpdateLootTypeFromGame")
-    self:RegisterEvent("CHAT_MSG_SYSTEM", "UpdateLootType")
+    self:RegisterEvent("CHAT_MSG_SYSTEM", "UpdateRaidDifficulty")
     self:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE", "OnChannelNotice")
 
     self:RegisterOptions()
@@ -133,6 +133,7 @@ end
 
 -- Function that listens to roster changes to sanitize the saved raid members and refresh the options panel if it's open
 function RaidPrep:OnRosterChanged(...)
+    RaidPrep:UpdateMsgPlayersToSearch()
     RaidPrep:SanitizeSavedRaidMembers()
     self:RefreshDialogIfOpen()
 end

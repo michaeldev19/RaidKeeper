@@ -21,6 +21,8 @@ function RaidPrep:GetDefault()
                 loot = "",
                 mainTank = "",
                 offTank = "",
+                pullTimer = 10,
+                breakTimer = 1,
             },
             buffs = {
                 paladin = {
@@ -47,6 +49,7 @@ function RaidPrep:GetDefault()
                 text1 = "",
                 text2 = "",
                 uppercase = false,
+                countMembers = false,
                 channels = {},
                 interval = 30,
                 duration = 1,
@@ -168,6 +171,126 @@ function RaidPrep:GetMenu()
                                 set = function(info, value)
                                     self.db.profile.raid.loot = value
                                     RaidPrep:ChangeLoot()
+                                end,
+                            },
+                        },
+                    },
+                    row2 = {
+                        type = "group",
+                        inline = true,
+                        name = L["Pull"],
+                        order = 20,
+                        args = {
+                            pullTimer = {
+                                type = "range",
+                                name = L["OP_Pull"],
+                                desc = L["TT_Pull"],
+                                order = 1,
+                                width = "default",
+                                min = 5,
+                                max = 120,
+                                step = 5,
+                                get = function() return self.db.profile.raid.pullTimer or 10 end,
+                                set = function(info, value)
+                                    self.db.profile.raid.pullTimer = value
+                                end,
+                            },
+                            launch_pull = {
+                                type = "execute",
+                                name = L["Start"],
+                                order = 2,
+                                width = "default",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", self.db.profile.raid.pullTimer)
+                                end,
+                            },
+                            space1 = {
+                                type = "description",
+                                name = " ",
+                                order = 3,
+                                width = "default",
+                            },
+                            breakTimer = {
+                                type = "range",
+                                name = L["OP_Break"],
+                                desc = L["TT_Break"],
+                                order = 4,
+                                width = "default",
+                                min = 1,
+                                max = 30,
+                                step = 1,
+                                get = function() return self.db.profile.raid.breakTimer or 1 end,
+                                set = function(info, value)
+                                    self.db.profile.raid.breakTimer = value
+                                end,
+                            },
+                            launch_break = {
+                                type = "execute",
+                                name = L["Start"],
+                                order = 5,
+                                width = "default",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("break", self.db.profile.raid.breakTimer)
+                                end,
+                            },
+                            space2 = {
+                                type = "description",
+                                name = " ",
+                                order = 6,
+                                width = "default",
+                            },
+                            launch_pull1 = {
+                                type = "execute",
+                                name = L["StartPull20"],
+                                order = 7,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 20)
+                                end,
+                            },
+                            launch_pull2 = {
+                                type = "execute",
+                                name = L["StartPull30"],
+                                order = 8,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 30)
+                                end,
+                            },
+                            launch_pull3 = {
+                                type = "execute",
+                                name = L["StartPull40"],
+                                order = 9,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 40)
+                                end,
+                            },
+                            launch_pull4 = {
+                                type = "execute",
+                                name = L["StartPull50"],
+                                order = 10,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 50)
+                                end,
+                            },
+                            launch_pull5 = {
+                                type = "execute",
+                                name = L["StartPull60"],
+                                order = 11,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 60)
+                                end,
+                            },
+                            launch_pull6 = {
+                                type = "execute",
+                                name = L["StartPull70"],
+                                order = 12,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 70)
                                 end,
                             },
                         },
@@ -1073,7 +1196,7 @@ function RaidPrep:UpdateRaidDifficultyFromGame(instance)
 end
 
 -- Function that updates the raid difficulty when the message corresponding to the raid difficulty change that has been made in the game is detected in the chat
-function RaidPrep:UpdateLootType(event, ...)
+function RaidPrep:UpdateRaidDifficulty(event, ...)
     if event == "CHAT_MSG_SYSTEM" then
         local systemMessage = ...
         
@@ -1086,7 +1209,8 @@ function RaidPrep:UpdateLootType(event, ...)
             systemMessage == raid25Normal or
             systemMessage == raid10Heroic or
             systemMessage == raid25Heroic then
-            self:UpdateRaidDifficultyFromGame()
+            RaidPrep:UpdateRaidDifficultyFromGame()
+            RaidPrep:UpdateMsgPlayersToSearch()
             RaidPrep:RefreshDialogIfOpen()
         end
     end
@@ -1179,6 +1303,36 @@ function RaidPrep:SendMessageRaid(message, validateIsRaidLeaderOrOfficer)
                 Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
             end
         end
+    end
+end
+
+-- Function that sends the pull or break timer message to the band chat, validates it in a raid, and if it has permissions
+function RaidPrep:SendPullOrBreak(type, time)
+    if type == "pull" and not time then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["PullTimerNotSet"])
+        return
+    elseif type == "break" and not time then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["BreakTimerNotSet"])
+        return
+    end
+
+    local isInRaid, memberType, _ = self:HasRaidSendPermission()
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+    if memberType == "LEADER" or memberType == "OFFICER" then
+        local editBox = ChatFrameEditBox or ChatFrame1EditBox or DEFAULT_CHAT_FRAME.editBox
+        if editBox then
+            if type == "pull" then
+                editBox:SetText("/pull " .. time)
+            elseif type == "break" then
+                editBox:SetText("/break " .. time)
+            end
+            ChatEdit_SendText(editBox, 0)
+        end
+    else
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
     end
 end
 
@@ -1616,24 +1770,15 @@ function RaidPrep:BuildTabPlayersToSearch()
     }
     order = order + 1
 
-    args["cleanMessage"] = {
-        type = "execute",
-        name = L["OP_ResetMessage"],
-        desc = L["TT_ResetMessage"],
+    args["countMembersMessage"] = {
+        type = "toggle",
+        name = L["OP_CountMembersMessage"],
+        desc = L["TT_CountMembersMessage"],
         order = order,
         width = "default",
-        func = function()
-            if not RaidPrep.db or not RaidPrep.db.profile or not RaidPrep.db.profile.search then return end
-            local roles = { "tank", "dps", "healer" }
-            for _, role in ipairs(roles) do
-                if RaidPrep.db.profile.search[role] then
-                    for key, value in pairs(RaidPrep.db.profile.search[role]) do
-                        RaidPrep.db.profile.search[role][key] = false
-                    end
-                end
-            end
-            RaidPrep.db.profile.search.text1 = ""
-            RaidPrep.db.profile.search.text2 = ""
+        get = function() return RaidPrep.db.profile.search.countMembers end,
+        set = function(info, value)
+            RaidPrep.db.profile.search.countMembers = value
             RaidPrep:UpdateMsgPlayersToSearch()
         end,
     }
@@ -1764,6 +1909,37 @@ function RaidPrep:BuildComposeMessage()
         get = function() return self.db.profile.search.text2 end,
         set = function(info, value)
             self.db.profile.search.text2 = value
+            RaidPrep:UpdateMsgPlayersToSearch()
+        end,
+    }
+    order = order + 1
+
+    args["space"] = {
+        type = "description",
+        name = " ",
+        order = order,
+        width = "default",
+    }
+    order = order + 1
+
+    args["cleanMessage"] = {
+        type = "execute",
+        name = L["OP_ResetMessage"],
+        desc = L["TT_ResetMessage"],
+        order = order,
+        width = "default",
+        func = function()
+            if not RaidPrep.db or not RaidPrep.db.profile or not RaidPrep.db.profile.search then return end
+            local roles = { "tank", "dps", "healer" }
+            for _, role in ipairs(roles) do
+                if RaidPrep.db.profile.search[role] then
+                    for key, value in pairs(RaidPrep.db.profile.search[role]) do
+                        RaidPrep.db.profile.search[role][key] = false
+                    end
+                end
+            end
+            RaidPrep.db.profile.search.text1 = ""
+            RaidPrep.db.profile.search.text2 = ""
             RaidPrep:UpdateMsgPlayersToSearch()
         end,
     }
@@ -2014,7 +2190,51 @@ function RaidPrep:UpdateMsgPlayersToSearch()
         finalMessage = Utils.normalizeText(finalMessage, "upper")
     end
 
+    if self.db.profile.search.countMembers == true then
+        local numMembers, maxMembers = self:GetRaidMembersCount()
+        finalMessage = finalMessage .. " (" .. numMembers .. "/" .. maxMembers .. ")"
+    end
+
     self.db.profile.search.message = finalMessage
+end
+
+function RaidPrep:GetRaidMembersCount()
+    local count = 0
+    local maxSize = 0
+    if type(GetNumRaidMembers) == "function" and GetNumRaidMembers() > 0
+        and type(GetRaidRosterInfo) == "function"
+        and type(GetRaidDifficulty) == "function" then
+
+        local numRaidMembers = GetNumRaidMembers()
+        local difficulty = GetRaidDifficulty()
+        if difficulty == 1 or difficulty == 3 then
+            maxSize = 10
+        elseif difficulty == 2 or difficulty == 4 then
+            maxSize = 25
+        else
+            if numRaidMembers <= 10 then
+                maxSize = 10
+            else
+                maxSize = 25
+            end
+        end
+
+        for i = 1, numRaidMembers do
+            local name, rank, subgroup = GetRaidRosterInfo(i)
+            if maxSize == 10 then
+                if subgroup and subgroup >= 1 and subgroup <= 2 then
+                    count = count + 1
+                end
+            else
+                if subgroup and subgroup >= 1 and subgroup <= 5 then
+                    count = count + 1
+                end
+            end
+        end
+
+    end
+
+    return count, maxSize
 end
 
 -- Function that build the class alias tab
