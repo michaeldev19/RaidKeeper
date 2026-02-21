@@ -34,25 +34,53 @@ function RaidPrep:OnInitialize()
     self:RegisterEvent("CHAT_MSG_SYSTEM", "UpdateRaidDifficulty")
     self:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE", "OnChannelNotice")
 
+    RaidPrep:InitializeRulesDB()
     self:RegisterOptions()
 
     if AceConsole then
-        self:RegisterChatCommand("raidprep", "OpenConfig")
-        self:RegisterChatCommand("raidp", "OpenConfig")
-        self:RegisterChatCommand("rp", "OpenConfig")
+        self:RegisterChatCommand("raidprep", "HandleChatCommand")
+        self:RegisterChatCommand("raidp", "HandleChatCommand")
+        self:RegisterChatCommand("rp", "HandleChatCommand")
     else
         SLASH_RaidPrep1 = "/raidprep"
         SLASH_RaidPrep2 = "/raidp"
         SLASH_RaidPrep3 = "/rp"
 
-        SlashCmdList["RaidPrep"] = function()
-            RaidPrep:OpenConfig()
+        SlashCmdList["RaidPrep"] = function(msg)
+            RaidPrep:HandleChatCommand(msg)
         end
     end
 end
 
 if not AceAddon then
     RaidPrep:OnInitialize()
+end
+
+function RaidPrep:HandleChatCommand(input)
+    -- Convertir a minúsculas y quitar espacios extra
+    input = string.trim(input or "")
+    input = string.lower(input)
+    if input == "config" then
+        -- Abrir configuración principal
+        self:OpenConfig()
+    elseif input == "history" then
+        -- Abrir ventana de historial
+        self:ShowRaidHistoryFrame()
+    elseif input == "stats" then
+        self:ShowHistoryStats()
+    else
+        -- Mostrar ayuda
+        self:ShowCommandHelp()
+    end
+end
+
+function RaidPrep:ShowCommandHelp()
+    print("|cff00ff00[RaidPrep]|r " .. (L["AvailableCommands"]))
+    print("  |cffFFD700/raidprep config|r - " .. (L["OpenConfig"]))
+    print("  |cffFFD700/raidprep history|r - " .. (L["OpenHistory"]))
+    print("  |cffFFD700/raidprep stats|r - " .. (L["ShowStats"]))
+    print(" ")
+    print((L["ShortCommands"]) .. " |cffFFD700/raidp|r " .. (L["or"]) .. " |cffFFD700/rp|r")
 end
 
 -- Function that registers the options panel
@@ -102,7 +130,7 @@ function RaidPrep:OpenConfig()
             AceConfigDialog:Open(DIALOG_NAME)
         end
     end
-    
+
     local dialogOptions = {
         name = PARENT_DISPLAY_NAME,
         type = "group",

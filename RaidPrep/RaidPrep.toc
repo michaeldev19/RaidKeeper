@@ -13,3 +13,4 @@ locale\localization.es.lua
 utils.lua
 core.lua
 options.lua
+history.lua

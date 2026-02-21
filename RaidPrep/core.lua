@@ -66,30 +66,9 @@ function RaidPrep:GetDefault()
                 singleLine = {},
                 multiline = ""
             },
-            rules = {
-                trialCrusader = {
-                    r10n = nil,
-                    r25n = nil,
-                    r10h = nil,
-                    r25h = nil,
-                },
-                archavon = {
-                    r10 = nil,
-                    r25 = nil,
-                },
-                icecrown = {
-                    r10n = nil,
-                    r25n = nil,
-                    r10h = nil,
-                    r25h = nil,
-                },
-                rubySanctum = {
-                    r10n = nil,
-                    r25n = nil,
-                    r10h = nil,
-                    r25h = nil,
-                },
-            },
+            rules = {},
+            historyLimit = 100,
+            history = {},
         },
     }
     return defaults
@@ -98,7 +77,7 @@ end
 -- Function that builds the main menu
 function RaidPrep:GetMenu()
 
-    RaidPrep:UpdateRaidDifficultyFromGame(nil)
+    RaidPrep:UpdateRaidDifficultyFromGame()
     RaidPrep:UpdateLootTypeFromGame()
 
     local args = {}
@@ -125,13 +104,13 @@ function RaidPrep:GetMenu()
                                 name = L["OP_RaidInstance"],
                                 desc = L["TT_RaidInstance"],
                                 order = 1,
-                                values = Utils.getInstances(),
+                                values = Utils.getInstancesForSelect(),
                                 get = function() return self.db.profile.raid.instance end,
                                 set = function(info, value)
                                     self.db.profile.raid.instance = value
                                     self.db.profile.raid.instanceLevel = nil
                                     RaidPrep:UpdateMsgPlayersToSearch()
-                                    RaidPrep:UpdateRaidDifficultyFromGame(value)
+                                    RaidPrep:UpdateRaidDifficultyFromGame()
                                     RaidPrep:RefreshDialogWithDelay("raidControl", "tab_raid")
                                 end,
                             },
@@ -149,7 +128,7 @@ function RaidPrep:GetMenu()
                                     self.db.profile.raid.instanceLevel = value
                                     RaidPrep:UpdateMsgPlayersToSearch()
                                     RaidPrep:SetRaidDifficulty()
-                                    RaidPrep:UpdateRaidDifficultyFromGame(nil)
+                                    RaidPrep:UpdateRaidDifficultyFromGame()
                                 end,
                             },
                             launch_convertToRaid = {
@@ -178,14 +157,22 @@ function RaidPrep:GetMenu()
                     row2 = {
                         type = "group",
                         inline = true,
-                        name = L["Pull"],
+                        name = L["CheckAndPull"],
                         order = 20,
                         args = {
+                            ready_check = {
+                                type = "execute",
+                                name = "|cff00FF00" .. L["Ready"] .. "|r",
+                                order = 1,
+                                func = function()
+                                    RaidPrep:OpenRaidFrameAndReadyCheck()
+                                end,
+                            },
                             pullTimer = {
                                 type = "range",
                                 name = L["OP_Pull"],
                                 desc = L["TT_Pull"],
-                                order = 1,
+                                order = 2,
                                 width = "default",
                                 min = 5,
                                 max = 120,
@@ -198,23 +185,71 @@ function RaidPrep:GetMenu()
                             launch_pull = {
                                 type = "execute",
                                 name = L["Start"],
-                                order = 2,
+                                order = 3,
                                 width = "default",
                                 func = function()
                                     RaidPrep:SendPullOrBreak("pull", self.db.profile.raid.pullTimer)
                                 end,
                             },
-                            space1 = {
-                                type = "description",
-                                name = " ",
-                                order = 3,
-                                width = "default",
+                            launch_pull1 = {
+                                type = "execute",
+                                name = L["StartPull20"],
+                                order = 4,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 20)
+                                end,
+                            },
+                            launch_pull2 = {
+                                type = "execute",
+                                name = L["StartPull30"],
+                                order = 5,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 30)
+                                end,
+                            },
+                            launch_pull3 = {
+                                type = "execute",
+                                name = L["StartPull40"],
+                                order = 6,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 40)
+                                end,
+                            },
+                            launch_pull4 = {
+                                type = "execute",
+                                name = L["StartPull50"],
+                                order = 7,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 50)
+                                end,
+                            },
+                            launch_pull5 = {
+                                type = "execute",
+                                name = L["StartPull60"],
+                                order = 8,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 60)
+                                end,
+                            },
+                            launch_pull6 = {
+                                type = "execute",
+                                name = L["StartPull70"],
+                                order = 9,
+                                width = "half",
+                                func = function()
+                                    RaidPrep:SendPullOrBreak("pull", 70)
+                                end,
                             },
                             breakTimer = {
                                 type = "range",
                                 name = L["OP_Break"],
                                 desc = L["TT_Break"],
-                                order = 4,
+                                order = 10,
                                 width = "default",
                                 min = 1,
                                 max = 30,
@@ -227,70 +262,41 @@ function RaidPrep:GetMenu()
                             launch_break = {
                                 type = "execute",
                                 name = L["Start"],
-                                order = 5,
+                                order = 11,
                                 width = "default",
                                 func = function()
                                     RaidPrep:SendPullOrBreak("break", self.db.profile.raid.breakTimer)
                                 end,
                             },
-                            space2 = {
-                                type = "description",
-                                name = " ",
-                                order = 6,
-                                width = "default",
-                            },
-                            launch_pull1 = {
-                                type = "execute",
-                                name = L["StartPull20"],
-                                order = 7,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 20)
+                        },
+                    },
+                    row3 = {
+                        type = "group",
+                        inline = true,
+                        name = L["RaidHistory"],
+                        order = 30,
+                        args = {
+                            historyLimit = {
+                                type = "range",
+                                name = L["HistoryLimit"],
+                                desc = L["TT_HistoryLimit"],
+                                min = 10,
+                                max = 200,
+                                step = 10,
+                                order = 1,
+                                get = function() 
+                                    return RaidPrep.db.profile.historyLimit or 100 
+                                end,
+                                set = function(info, value)
+                                    RaidPrep.db.profile.historyLimit = value
                                 end,
                             },
-                            launch_pull2 = {
+                            view_raid_history = {
                                 type = "execute",
-                                name = L["StartPull30"],
-                                order = 8,
-                                width = "half",
+                                name = L["ViewRaidHistory"],
+                                order = 2,
                                 func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 30)
-                                end,
-                            },
-                            launch_pull3 = {
-                                type = "execute",
-                                name = L["StartPull40"],
-                                order = 9,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 40)
-                                end,
-                            },
-                            launch_pull4 = {
-                                type = "execute",
-                                name = L["StartPull50"],
-                                order = 10,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 50)
-                                end,
-                            },
-                            launch_pull5 = {
-                                type = "execute",
-                                name = L["StartPull60"],
-                                order = 11,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 60)
-                                end,
-                            },
-                            launch_pull6 = {
-                                type = "execute",
-                                name = L["StartPull70"],
-                                order = 12,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 70)
+                                    RaidPrep:ShowRaidHistoryFrame()
                                 end,
                             },
                         },
@@ -609,494 +615,16 @@ function RaidPrep:GetMenu()
         },
     }
 
-    args.trial_crusader = {
-        type = "group",
-        name = L["trialOfTheCrusader"],
-        order = 30,
-        childGroups = "tab",
-        args = {
-            tab_10n = {
-                type = "group",
-                name = "10N",
-                order = 1,
-                args = {
-                    descTrialOfTheCrusader10n = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["trialOfTheCrusader"] .. " 10N",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleTrialOfTheCrusader10n = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleTrialOfTheCrusader10n end,
-                        set = function(info, value) self.db.profile.ruleTrialOfTheCrusader10n = value end,
-                    },
-                    launch_ruleTrialOfTheCrusader10n = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleTrialOfTheCrusader10n)
-                        end,
-                    },
-                },
-            },
-            tab_10h = {
-                type = "group",
-                name = "10H",
-                order = 2,
-                args = {
-                    descTrialOfTheCrusader10h = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["trialOfTheCrusader"] .. " 10H",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleTrialOfTheCrusader10h = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleTrialOfTheCrusader10h end,
-                        set = function(info, value) self.db.profile.ruleTrialOfTheCrusader10h = value end,
-                    },
-                    launch_ruleTrialOfTheCrusader10h = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleTrialOfTheCrusader10h)
-                        end,
-                    },
-                },
-            },
-            tab_25n = {
-                type = "group",
-                name = "25N",
-                order = 3,
-                args = {
-                    descTrialOfTheCrusader25n = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["trialOfTheCrusader"] .. " 25N",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleTrialOfTheCrusader25n = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleTrialOfTheCrusader25n end,
-                        set = function(info, value) self.db.profile.ruleTrialOfTheCrusader25n = value end,
-                    },
-                    launch_ruleTrialOfTheCrusader25n = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleTrialOfTheCrusader25n)
-                        end,
-                    },
-                },
-            },
-            tab_25h = {
-                type = "group",
-                name = "25H",
-                order = 4,
-                args = {
-                    descTrialOfTheCrusader25h = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["trialOfTheCrusader"] .. " 25H",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleTrialOfTheCrusader25h = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleTrialOfTheCrusader25h end,
-                        set = function(info, value) self.db.profile.ruleTrialOfTheCrusader25h = value end,
-                    },
-                    launch_ruleTrialOfTheCrusader25h = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleTrialOfTheCrusader25h)
-                        end,
-                    },
-                },
-            },
-        },
-    }
-
-    args.archavon = {
-        type = "group",
-        name = L["vaultOfArchavon"],
-        order = 40,
-        childGroups = "tab",
-        args = {
-            tab_10 = {
-                type = "group",
-                name = "10",
-                order = 1,
-                args = {
-                    descArchavon10 = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["vaultOfArchavon"] .. " 10",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleArchavon10 = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleArchavon10 end,
-                        set = function(info, value) self.db.profile.ruleArchavon10 = value end,
-                    },
-                    launch_ruleArchavon10 = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleArchavon10)
-                        end,
-                    },
-                },
-            },
-            tab_25 = {
-                type = "group",
-                name = "25",
-                order = 2,
-                args = {
-                    descArchavon25 = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["vaultOfArchavon"] .. " 25",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleArchavon25 = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleArchavon25 end,
-                        set = function(info, value) self.db.profile.ruleArchavon25 = value end,
-                    },
-                    launch_ruleArchavon25 = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleArchavon25)
-                        end,
-                    },
-                },
-            },
-        },
-    }
-
-    args.icecrown = {
-        type = "group",
-        name = L["icecrownCitadel"],
-        order = 50,
-        childGroups = "tab",
-        args = {
-            tab_10n = {
-                type = "group",
-                name = "10N",
-                order = 1,
-                args = {
-                    descIcecrown10n = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["icecrownCitadel"] .. " 10N",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleIcecrown10n = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleIcecrown10n end,
-                        set = function(info, value) self.db.profile.ruleIcecrown10n = value end,
-                    },
-                    launch_ruleIcecrown10n = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleIcecrown10n)
-                        end,
-                    },
-                },
-            },
-            tab_10h = {
-                type = "group",
-                name = "10H",
-                order = 2,
-                args = {
-                    descIcecrown10h = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["icecrownCitadel"] .. " 10H",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleIcecrown10h = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleIcecrown10h end,
-                        set = function(info, value) self.db.profile.ruleIcecrown10h = value end,
-                    },
-                    launch_ruleIcecrown10h = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleIcecrown10h)
-                        end,
-                    },
-                },
-            },
-            tab_25n = {
-                type = "group",
-                name = "25N",
-                order = 3,
-                args = {
-                    descIcecrown25n = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["icecrownCitadel"] .. " 25N",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleIcecrown25n = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleIcecrown25n end,
-                        set = function(info, value) self.db.profile.ruleIcecrown25n = value end,
-                    },
-                    launch_ruleIcecrown25n = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleIcecrown25n)
-                        end,
-                    },
-                },
-            },
-            tab_25h = {
-                type = "group",
-                name = "25H",
-                order = 4,
-                args = {
-                    descIcecrown25h = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["icecrownCitadel"] .. " 25H",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleIcecrown25h = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleIcecrown25h end,
-                        set = function(info, value) self.db.profile.ruleIcecrown25h = value end,
-                    },
-                    launch_ruleIcecrown25h = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleIcecrown25h)
-                        end,
-                    },
-                },
-            },
-        },
-    }
-
-    args.ruby_sanctum = {
-        type = "group",
-        name = L["theRubySanctum"],
-        order = 60,
-        childGroups = "tab",
-        args = {
-            tab_10n = {
-                type = "group",
-                name = "10N",
-                order = 1,
-                args = {
-                    descTheRubySanctum10n = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["theRubySanctum"] .. " 10N",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleTheRubySanctum10n = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleTheRubySanctum10n end,
-                        set = function(info, value) self.db.profile.ruleTheRubySanctum10n = value end,
-                    },
-                    launch_ruleTheRubySanctum10n = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleTheRubySanctum10n)
-                        end,
-                    },
-                },
-            },
-            tab_10h = {
-                type = "group",
-                name = "25N",
-                order = 2,
-                args = {
-                    descTheRubySanctum25n = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["theRubySanctum"] .. " 25N",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleTheRubySanctum25n = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleTheRubySanctum25n end,
-                        set = function(info, value) self.db.profile.ruleTheRubySanctum25n = value end,
-                    },
-                    launch_ruleTheRubySanctum25n = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleTheRubySanctum25n)
-                        end,
-                    },
-                },
-            },
-            tab_25n = {
-                type = "group",
-                name = "25N",
-                order = 3,
-                args = {
-                    descTheRubySanctum25n = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["theRubySanctum"] .. " 25N",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleTheRubySanctum25n = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleTheRubySanctum25n end,
-                        set = function(info, value) self.db.profile.ruleTheRubySanctum25n = value end,
-                    },
-                    launch_ruleTheRubySanctum25n = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleTheRubySanctum25n)
-                        end,
-                    },
-                },
-            },
-            tab_25h =  {
-                type = "group",
-                name = "25H",
-                order = 4,
-                args = {
-                    descTheRubySanctum25h = {
-                        type = "description",
-                        name = L["RulesFor"] .. L["theRubySanctum"] .. " 25H",
-                        order = 1,
-                        width = "full",
-                    },
-                    ruleTheRubySanctum25h = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_Rules"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.ruleTheRubySanctum25h end,
-                        set = function(info, value) self.db.profile.ruleTheRubySanctum25h = value end,
-                    },
-                    launch_ruleTheRubySanctum25h = {
-                        type = "execute",
-                        name = L["LaunchRules"],
-                        order = 3,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgRules(self.db.profile.ruleTheRubySanctum25h)
-                        end,
-                    },
-                },
-            },
-        },
-    }
-
-    -- Single-line messages are added
+    -- Single line messages are added
     local dynamicMsg = self:BuildSingleLineMessagesArgs(5)
     for key, value in pairs(dynamicMsg) do
         args.general.args.tab_msgSingleline.args[key] = value
+    end
+
+    -- Raid rules are added
+    local raidRulesArgs = self:BuildRaidRulesArgs(30)
+    for key, value in pairs(raidRulesArgs) do
+        args[key] = value
     end
 
     return args
@@ -1173,29 +701,43 @@ function RaidPrep:SetRaidDifficulty()
     end
 end
 
--- Function that updates the difficulty of the raid in the add-on if it is changed in the game
-function RaidPrep:UpdateRaidDifficultyFromGame(instance)
-    if self.db.profile.raid.instanceLevel and self.db.profile.raid.instanceLevel ~= "" then
-        self.lastRaidDifficultyId = self.db.profile.raid.instanceLevel
+-- Function that updates the raid difficulty in the add-on based on the current raid difficulty in the game, validating that the player is in a raid,
+-- and that the instance selected in the add-on corresponds to the instance of the raid they are in, and that the change was not made recently by the add-on itself to
+-- avoid conflicts when changing the difficulty from the add-on. If there is a change, it updates the raid difficulty in the add-on accordingly.
+function RaidPrep:UpdateRaidDifficultyFromGame()
+    local instance = self.db.profile.raid.instance or ""
+    local instanceLevel = self.db.profile.raid.instanceLevel or ""
+    local updateInstance = false
+    if not instance or instance == "" then
+        return
+    end
+    if instanceLevel and instanceLevel ~= "" then
+        self.lastRaidDifficultyId = instanceLevel
     else
         self.lastRaidDifficultyId = Utils.getRaidDifficultyKeyById(nil, 1)
+        updateInstance = true
     end
-
     local difficulty = Utils.getRaidDifficultyKeyById(nil, GetRaidDifficulty())
-    if self.lastRaidDifficultyId ~= difficulty then
+    if updateInstance or self.lastRaidDifficultyId ~= difficulty then
         self.db.profile.raid.instanceLevel = difficulty
     end
 
-    if instance and instance == "vaultOfArchavon" then
+    local _, order = Utils.buildInstanceLevel(instance)
+    local numLevels = #order
+    if numLevels == 2 then
         if difficulty == Utils.getRaidDifficultyKeyById(nil, 3) then
-            self.db.profile.raid.instanceLevel = Utils.getRaidDifficultyKeyById("vaultOfArchavon", 1)
+            self.db.profile.raid.instanceLevel = Utils.getRaidDifficultyKeyById(instance, 1)
+            RaidPrep:SetRaidDifficulty()
         elseif difficulty == Utils.getRaidDifficultyKeyById(nil, 4) then
-            self.db.profile.raid.instanceLevel = Utils.getRaidDifficultyKeyById("vaultOfArchavon", 2)
+            self.db.profile.raid.instanceLevel = Utils.getRaidDifficultyKeyById(instance, 2)
+            RaidPrep:SetRaidDifficulty()
         end
     end
 end
 
--- Function that updates the raid difficulty when the message corresponding to the raid difficulty change that has been made in the game is detected in the chat
+-- Function that listens to the system message event to detect when the raid difficulty is changed in the game,
+-- either by the add-on itself or by any other method, and updates the raid difficulty in the add-on accordingly, validating that the player is in a raid
+-- and that the instance selected in the add-on corresponds to the instance of the raid they are in.
 function RaidPrep:UpdateRaidDifficulty(event, ...)
     if event == "CHAT_MSG_SYSTEM" then
         local systemMessage = ...
@@ -1216,26 +758,24 @@ function RaidPrep:UpdateRaidDifficulty(event, ...)
     end
 end
 
--- Function that converts a group into a band
+-- Function that converts the current group to a raid, validating that the player is in a group, and that they are the leader of that group
 function RaidPrep:ConvertToRaid()
     if GetNumPartyMembers() == 0 then
         Utils.printMessage("|cff00ff00[RaidPrep]|r No estás en un grupo. No se puede convertir en banda.")
         return
     end
-    
-    local isInRaid, _, _ = self:HasRaidSendPermission()
+    if not IsPartyLeader() then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotGroupLeader"])
+        return
+    end
 
+    local isInRaid, _, _ = self:HasRaidSendPermission()
     if isInRaid then
         Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["YouAreInRaid"])
         return
     end
-
-    if IsPartyLeader() then
-        ConvertToRaid()
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["GroupConvertedToARaid"])
-    else
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
-    end
+    ConvertToRaid()
+    Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["GroupConvertedToARaid"])
 end
 
 -- Function that changes the loot type.
@@ -1269,7 +809,7 @@ end
 function RaidPrep:UpdateLootTypeFromGame()
     if not self.db or not self.db.profile or not self.db.profile.raid then return end
 
-    local isInRaid, memberType, _ = self:HasRaidSendPermission()
+    local isInRaid, _, _ = self:HasRaidSendPermission()
 
     if not isInRaid then return end
     
@@ -1289,20 +829,11 @@ function RaidPrep:UpdateLootTypeFromGame()
     end
 end
 
--- Function that sends a message to the band chat, validates it in a raid, and if it has permissions
-function RaidPrep:SendMessageRaid(message, validateIsRaidLeaderOrOfficer)
-    local _, memberType, chatType = self:HasRaidSendPermission()
-
-    if message and memberType and chatType then
-        if validateIsRaidLeaderOrOfficer == false then
-            SendChatMessage(message, chatType)
-        else
-            if memberType == "LEADER" or memberType == "OFFICER" then
-                SendChatMessage(message, chatType)
-            else
-                Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
-            end
-        end
+-- Function that sends a message to the group chat, validating the chat type
+function RaidPrep:SendMessageRaid(message)
+    local _, _, chatType = self:HasRaidSendPermission()
+    if message and chatType then
+        SendChatMessage(message, chatType)
     end
 end
 
@@ -1331,6 +862,32 @@ function RaidPrep:SendPullOrBreak(type, time)
             end
             ChatEdit_SendText(editBox, 0)
         end
+    else
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+    end
+end
+
+function  RaidPrep:OpenRaidFrameAndReadyCheck()
+    local isInRaid, memberType, _ = self:HasRaidSendPermission()
+    if not isInRaid then
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        return
+    end
+    if memberType == "LEADER" or memberType == "OFFICER" then
+        
+        if not FriendsFrame:IsShown() then
+            ToggleFriendsFrame(5)
+        else
+            if FriendsFrame_ShowRaidFrame and type(FriendsFrame_ShowRaidFrame) == "function" then
+                FriendsFrame_ShowRaidFrame()
+            else
+                PanelTemplates_SetTab(FriendsFrame, 5)
+                FriendsFrame_Update()
+            end
+        end
+        self:ScheduleTimer(function()
+            DoReadyCheck()
+        end, 0.3)
     else
         Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
     end
@@ -1397,7 +954,7 @@ function RaidPrep:SendBuffPaladin()
     end
     text = L["BuffPaladin"] .. ": " .. text
 
-    self:SendMessageRaid(text, false)
+    self:SendMessageRaid(text)
 end
 
 -- Function that sends to band chat the buffs warriors should cast
@@ -1435,7 +992,7 @@ function RaidPrep:SendBuffWar()
     end
     text = L["BuffWar"] .. ": " .. text
 
-    self:SendMessageRaid(text, false)
+    self:SendMessageRaid(text)
 end
 
 -- Function that sends to the band chat how wizards should focus
@@ -1480,7 +1037,7 @@ function RaidPrep:SendBuffMage()
     end
     text = L["BuffMage"] .. ": " .. text
 
-    self:SendMessageRaid(text, false)
+    self:SendMessageRaid(text)
 end
 
 -- Function that returns the players in the band who can be tanks
@@ -1540,7 +1097,7 @@ function RaidPrep:SendTankAnnouncement()
     end
     text = "Tanks: " .. text
 
-    self:SendMessageRaid(text, false)
+    self:SendMessageRaid(text)
 end
 
 -- Function that marks with a band target icon, receives the player's name and the icon ID
@@ -1859,6 +1416,9 @@ function RaidPrep:BuildComposeMessage()
         for _, info in ipairs(Utils.getRoleClassList(role)) do
             local key = info.key
             local label = info.label or key
+            if info.sublabel and info.sublabel ~= "" then
+                label = label .. " (" .. info.sublabel .. ")"
+            end
 
             args["row" .. roleName].args[key] = {
                 type = "toggle",
@@ -2149,10 +1709,11 @@ function RaidPrep:UpdateMsgPlayersToSearch()
     if not self.db or not self.db.profile or not self.db.profile.search then return end
 
     local finalMessage = L["Assembly"]
-    if self.db.profile.raid.instance then
+    if self.db.profile.raid.instance and self.db.profile.raid.instance ~= "" then
         finalMessage = finalMessage .. " " .. Utils.getInstanceValueByKey(self.db.profile.raid.instance)
     end
-    if self.db.profile.raid.instance and self.db.profile.raid.instanceLevel then
+    if self.db.profile.raid.instance and self.db.profile.raid.instance ~= ""
+        and self.db.profile.raid.instanceLevel and self.db.profile.raid.instanceLevel ~= "" then
         finalMessage = finalMessage .. " " .. Utils.getRaidDifficultyValueIdByKey(self.db.profile.raid.instance, self.db.profile.raid.instanceLevel)
     end
 
@@ -2167,9 +1728,13 @@ function RaidPrep:UpdateMsgPlayersToSearch()
         local classList = {}
         for _, classInfo in ipairs(roleClasses) do
             local key = classInfo.key
+            local label = classInfo.label or key
+            if classInfo.sublabel and classInfo.sublabel ~= "" then
+                label = label .. " (" .. classInfo.sublabel .. ")"
+            end
             if self.db.profile.search[role] and self.db.profile.search[role][key] then
                 local alias = self.db.profile.classAliases and self.db.profile.classAliases[key] or nil
-                table.insert(classList, alias or classInfo.label)
+                table.insert(classList, alias or label)
             end
         end
         if #classList > 0 then
@@ -2270,10 +1835,13 @@ function RaidPrep:BuildTabClassAliases()
 
         local roleClasses = Utils.getRoleClassList(role)
         for _, info in ipairs(roleClasses) do
-            local k = info.key
-            local label = info.label or k
+            local key = info.key
+            local label = info.label or key
+            if info.sublabel and info.sublabel ~= "" then
+                label = label .. " (" .. info.sublabel .. ")"
+            end
 
-            args[k] = {
+            args[key] = {
                 type = "input",
                 name = label,
                 desc = L and L["TT_ClassAlias"],
@@ -2284,13 +1852,13 @@ function RaidPrep:BuildTabClassAliases()
                     local s = RaidPrep.db.profile
                     if not s then return "" end
                     s.classAliases = s.classAliases or {}
-                    return s.classAliases[k] or ""
+                    return s.classAliases[key] or ""
                 end,
                 set = function(info, value)
                     if not RaidPrep.db then return end
                     RaidPrep.db.profile = RaidPrep.db.profile or {}
                     RaidPrep.db.profile.classAliases = RaidPrep.db.profile.classAliases or {}
-                    RaidPrep.db.profile.classAliases[k] = tostring(value or "")
+                    RaidPrep.db.profile.classAliases[key] = tostring(value or "")
                     RaidPrep:UpdateMsgPlayersToSearch()
                 end,
             }
@@ -2473,18 +2041,25 @@ function RaidPrep:SendMsgSingleLine(text)
     if #text > 255 then
         text = text:sub(1, 255)
     end
-    self:SendMessageRaid(text, false)
+    self:SendMessageRaid(text)
 end
 
 -- Function that sends a multi-line message to the chat
 function RaidPrep:SendMsgMultiLine(text)
-    local isInRaid, _, _ = self:HasRaidSendPermission()
-
+    local isInRaid, memberType, _ = self:HasRaidSendPermission()
     if not isInRaid then
         Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
+    if memberType == "LEADER" or memberType == "OFFICER" then
+        RaidPrep:ProcessMultiLineMessageSending(text)
+    else
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+    end
+end
 
+-- Function that processes the multi-line message, splits it into lines and sends them with a delay to avoid spamming issues
+function RaidPrep:ProcessMultiLineMessageSending(text)
     if not text or text == "" then
         Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
         return
@@ -2503,7 +2078,7 @@ function RaidPrep:SendMsgMultiLine(text)
         table.insert(lines, text:sub(pos, s - 1))
         pos = e + 1
     end
-    
+
     local msgs = {}
     for _, line in ipairs(lines) do
         if not line:match("^%s*$") then
@@ -2519,12 +2094,12 @@ function RaidPrep:SendMsgMultiLine(text)
         for i, m in ipairs(msgs) do
             local d = delayStep * (i - 1)
             C_Timer.After(d, function()
-                self:SendMessageRaid(m, true)
+                self:SendMessageRaid(m)
             end)
         end
     else
         for _, m in ipairs(msgs) do
-            local status = self:SendMessageRaid(m, true)
+            local status = self:SendMessageRaid(m)
             if not status then
                 return
             end
@@ -2532,30 +2107,132 @@ function RaidPrep:SendMsgMultiLine(text)
     end
 end
 
+-- Function that initializes the rules database structure based on the available instances and difficulties
+function RaidPrep:InitializeRulesDB()
+    if not self.db.profile.rules then
+        self.db.profile.rules = {}
+    end
+    local instances = Utils.getInfoInstances()
+    for instanceKey, instanceData in pairs(instances) do
+        if not self.db.profile.rules[instanceKey] then
+            self.db.profile.rules[instanceKey] = {}
+        end
+        for levelKey, _ in pairs(instanceData.levels) do
+            if not self.db.profile.rules[instanceKey][levelKey] then
+                self.db.profile.rules[instanceKey][levelKey] = ""
+            end
+        end
+    end
+end
+
+-- Function that builds the raid rules sections for each instance and difficulty available
+function RaidPrep:BuildRaidRulesArgs(baseOrder)
+    local args = {}
+    local instances = Utils.getInfoInstances()
+    baseOrder = baseOrder or 30
+
+    local instanceOrder = {
+        "theObsidianSanctum",
+        "naxxramas",
+        "ulduar",
+        "trialOfTheCrusader",
+        "vaultOfArchavon",
+        "icecrownCitadel",
+        "theRubySanctum",
+    }
+
+    for _, instanceKey in ipairs(instanceOrder) do
+        local instanceData = instances[instanceKey]
+
+        if instanceData then
+            args[instanceKey] = {
+                type = "group",
+                name = instanceData.label,
+                order = baseOrder,
+                childGroups = "tab",
+                args = {},
+            }
+
+            local levelOrder = { "l1", "l2", "l3", "l4" }
+            local tabOrder = 1
+
+            for _, levelKey in ipairs(levelOrder) do
+                local levelData = instanceData.levels[levelKey]
+
+                if levelData then
+                    local tabValue = type(levelData.value) == "function" and levelData.value() or levelData.value
+                    
+                    args[instanceKey].args[tabValue] = {
+                        type = "group",
+                        name = tabValue,
+                        order = tabOrder,
+                        args = {
+                            description = {
+                                type = "description",
+                                name = L["RulesFor"] .. instanceData.label .. " " .. tabValue,
+                                order = 1,
+                                width = "full",
+                            },
+                            rules = {
+                                type = "input",
+                                name = "",
+                                desc = L["TT_Rules"],
+                                order = 2,
+                                multiline = true,
+                                width = "full",
+                                get = function()
+                                    return self.db.profile.rules[instanceKey][levelKey]
+                                end,
+                                set = function(info, value)
+                                    self.db.profile.rules[instanceKey][levelKey] = value
+                                end,
+                            },
+                            launch_rules = {
+                                type = "execute",
+                                name = L["LaunchRules"],
+                                order = 3,
+                                width = "default",
+                                func = function()
+                                    RaidPrep:SendMsgRules(self.db.profile.rules[instanceKey][levelKey])
+                                end,
+                            },
+                        },
+                    }
+
+                    tabOrder = tabOrder + 1
+                end
+            end
+
+            baseOrder = baseOrder + 10
+        end
+    end
+
+    return args
+end
+
 -- Function that sends the instance rules to the band chat
 function RaidPrep:SendMsgRules(text)
-    local isInRaid, _, _ = self:HasRaidSendPermission()
-
+    local isInRaid, memberType, _ = self:HasRaidSendPermission()
     if not isInRaid then
         Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
+    if memberType == "LEADER" or memberType == "OFFICER" then
+        local guildName = self.db.profile.guildName;
+        local instance = self.db.profile.raid.instance
+        local instanceLevel = self.db.profile.raid.instanceLevel
 
-    if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
-        return
-    end
+        if guildName then
+            self:SendMessageRaid(guildName)
+        end
 
-    local guildName = self.db.profile.guildName;
-    local instance = self.db.profile.raid.instance
-    local instanceLevel = self.db.profile.raid.instanceLevel
-    if guildName then
-        self:SendMessageRaid(guildName, true)
-    end
-    if instance and instanceLevel then
-        local level = Utils.getRaidDifficultyValueIdByKey(instance, instanceLevel)
-        self:SendMessageRaid(L["RulesFor"] .. L[instance] .. " " .. level, true)
-    end
+        if instance and instanceLevel then
+            local level = Utils.getRaidDifficultyValueIdByKey(instance, instanceLevel)
+            self:SendMessageRaid(L["RulesFor"] .. L[instance] .. " " .. level)
+        end
 
-    RaidPrep:SendMsgMultiLine(text)
+        RaidPrep:ProcessMultiLineMessageSending(text)
+    else
+        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+    end
 end

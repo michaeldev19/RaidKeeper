@@ -3,27 +3,125 @@ local L = AceLocale:GetLocale("RaidPrep")
 
 Utils = {}
 
+-- Function that obtains the list of raid difficulties for level 1
+local function getArgsLevel1(hasHeroic)
+    return {
+        difficulty = 1,
+        value = function ()
+            return hasHeroic and hasHeroic == "N" and "10" or "10N"
+        end,
+        label = "10 " .. L["Players"],
+    }
+end
+
+-- Function that obtains the list of raid difficulties for level 2
+local function getArgsLevel2(hasHeroic)
+    return {
+        difficulty = 2,
+        value = function ()
+            return hasHeroic and hasHeroic == "N" and "25" or "25N"
+        end,
+        label = "25 " .. L["Players"],
+    }
+end
+
+-- Function that obtains the list of raid difficulties for level 3
+local function getArgsLevel3()
+    return {
+        difficulty = 3,
+        value = "10H",
+        label = "10 " .. L["Players"] .. L["Heroic"],
+    }
+end
+
+-- Function that obtains the list of raid difficulties for level 4
+local function getArgsLevel4()
+    return {
+        difficulty = 4,
+        value = "25H",
+        label = "25 " .. L["Players"] .. L["Heroic"],
+    }
+end
+
 local instances = {
+    theObsidianSanctum = {
+        value = L["initialsTheObsidianSanctum"],
+        label = L["theObsidianSanctum"],
+        icon = "Interface\\Icons\\achievement_dungeon_coablackdragonflight",
+        levels = {
+            l1 = getArgsLevel1("N"),
+            l2 = getArgsLevel2("N"),
+        },
+    },
+    naxxramas = {
+        value = L["initialsNaxxramas"],
+        label = L["naxxramas"],
+        icon = "Interface\\Icons\\achievement_dungeon_naxxramas_10man",
+        levels = {
+            l1 = getArgsLevel1("N"),
+            l2 = getArgsLevel2("N"),
+        },
+    },
+    ulduar = {
+        value = L["initialsUlduar"],
+        label = L["ulduar"],
+        icon = "Interface\\Icons\\spell_holy_weaponmastery",
+        levels = {
+            l1 = getArgsLevel1("N"),
+            l2 = getArgsLevel2("N"),
+        },
+    },
     trialOfTheCrusader = {
         value = L["initialsTrialOfTheCrusader"],
         label = L["trialOfTheCrusader"],
+        icon = "Interface\\Icons\\achievement_reputation_argentchampion",
+        levels = {
+            l1 = getArgsLevel1(),
+            l2 = getArgsLevel2(),
+            l3 = getArgsLevel3(),
+            l4 = getArgsLevel4(),
+        },
     },
     vaultOfArchavon = {
         value = L["initialsVaultOfArchavon"],
         label = L["vaultOfArchavon"],
+        icon = "Interface\\Icons\\spell_frost_frostshock",
+        levels = {
+            l1 = getArgsLevel1("N"),
+            l2 = getArgsLevel2("N"),
+        },
     },
     icecrownCitadel = {
         value = L["initialsIcecrownCitadel"],
         label = L["icecrownCitadel"],
+        icon = "Interface\\Icons\\achievement_boss_lichking",
+        levels = {
+            l1 = getArgsLevel1(),
+            l2 = getArgsLevel2(),
+            l3 = getArgsLevel3(),
+            l4 = getArgsLevel4(),
+        },
     },
     theRubySanctum = {
         value = L["initialsTheRubySanctum"],
         label = L["theRubySanctum"],
+        icon = "Interface\\Icons\\spell_shadow_twilight",
+        levels = {
+            l1 = getArgsLevel1(),
+            l2 = getArgsLevel2(),
+            l3 = getArgsLevel3(),
+            l4 = getArgsLevel4(),
+        },
     },
 }
 
--- Function that obtains the list of instances
-function Utils.getInstances()
+-- Function that returns the list of instances with their values and labels
+function Utils.getInfoInstances()
+    return instances
+end
+
+-- Function that returns the list of instances for the select in the options
+function Utils.getInstancesForSelect()
     local values = {}
     values[""] = L["NoneSelected"]
     for key, instance in pairs(instances) do
@@ -39,62 +137,34 @@ function Utils.getInstanceValueByKey(key)
     if instances[key] and instances[key].value then
         return instances[key].value
     else
-        return nil
+        return ""
     end
 end
 
-local instanceLevel = {
-    vaultOfArchavon = {
-        l1 = {
-            difficulty = 1,
-            value = "10",
-            label = "10 " .. L["Players"],
-        },
-        l2 = {
-            difficulty = 2,
-            value = "25",
-            label = "25 " .. L["Players"],
-        }
-    },
-    others = {
-        l1 = {
-            difficulty = 1,
-            value = "10N",
-            label = "10 " .. L["Players"],
-        },
-        l2 = {
-            difficulty = 2,
-            value = "25N",
-            label = "25 " .. L["Players"],
-        },
-        l3 = {
-            difficulty = 3,
-            value = "10H",
-            label = "10 " .. L["Players"] .. L["Heroic"],
-        },
-        l4 = {
-            difficulty = 4,
-            value = "25H",
-            label = "25 " .. L["Players"] .. L["Heroic"],
-        }
-    }
-}
+-- Function that returns the icon of the instance by key
+function Utils.getInstanceIconByKey(key)
+    if instances[key] and instances[key].icon then
+        return instances[key].icon
+    else
+        return ""
+    end
+end
 
 -- Function that build the levels of the raid 
 function Utils.buildInstanceLevel(instance)
     local values = {}
     local order = {}
 
-    local config
-    if instance and instance == "vaultOfArchavon" then
-        config = instanceLevel.vaultOfArchavon
-    else
-        config = instanceLevel.others
-    end
-
-    for key, data in pairs(config) do
-        values[key] = data.value
-        table.insert(order, { key = key, value = data.value, label = data.label })
+    if instance and instance ~= "" then
+        local config = instances[instance].levels
+        for key, data in pairs(config) do
+            local value = data.value
+            if type(value) == "function" then
+                value = value()
+            end
+            values[key] = value
+            table.insert(order, { key = key, value = value, label = data.label })
+        end
     end
 
     return values, order
@@ -102,13 +172,7 @@ end
 
 -- Function that returns the difficulty of the raid by key
 function Utils.getRaidDifficultyIdByKey(instance, key)
-    local config
-    if instance and instance == "vaultOfArchavon" then
-        config = instanceLevel.vaultOfArchavon
-    else
-        config = instanceLevel.others
-    end
-
+    local config = instances[instance].levels
     if config and config[key] then
         return config[key].difficulty
     else
@@ -118,29 +182,26 @@ end
 
 -- Function that returns the label of the raid by key
 function Utils.getRaidDifficultyValueIdByKey(instance, key)
-    local config
-    if instance and instance == "vaultOfArchavon" then
-        config = instanceLevel.vaultOfArchavon
+    if instance and instance ~= "" and key and key ~= "" then
+        local config = instances[instance].levels
+        if config and config[key] then
+            local value = config[key].value
+            if type(value) == "function" then
+                return value()
+            else
+                return value
+            end
+        else
+            return ""
+        end
     else
-        config = instanceLevel.others
-    end
-
-    if config and config[key] then
-        return config[key].value
-    else
-        return nil
+        return ""
     end
 end
 
 -- Function that returns the label of the raid by key
 function Utils.getRaidDifficultyLabelIdByKey(instance, key)
-    local config
-    if instance and instance == "vaultOfArchavon" then
-        config = instanceLevel.vaultOfArchavon
-    else
-        config = instanceLevel.others
-    end
-
+    local config = instances[instance].levels
     if config and config[key] then
         return config[key].label
     else
@@ -150,20 +211,16 @@ end
 
 -- Function that returns the key according to the difficulty of the raid
 function Utils.getRaidDifficultyKeyById(instance, difficulty)
-    local config
-    if instance and instance == "vaultOfArchavon" then
-        config = instanceLevel.vaultOfArchavon
-    else
-        config = instanceLevel.others
-    end
-
-    for key, data in pairs(config) do
-        if data.difficulty == difficulty then
-            return key
+    if instance then
+        local config = instances[instance].levels
+        for key, data in pairs(config) do
+            if data.difficulty == difficulty then
+                return key
+            end
         end
+    else
+        return "l" .. difficulty
     end
-
-    return nil
 end
 
 -- Function that obtains player buffs
@@ -192,33 +249,33 @@ end
 function Utils.getRoleClassList(role)
     local MAP = {
         tank = {
-            { key = "paladin_tank", name="PALADIN", label = L["ClassPaladinTank"] },
-            { key = "deathknight_tank", name="DEATHKNIGHT", label = L["ClassDeathknightTank"] },
-            { key = "warrior_tank", name="WARRIOR", label = L["ClassWarriorTank"] },
-            { key = "druid_feral_tank", name="DRUID", label = L["ClassDruidFeralTank"] },
+            { key = "paladin_tank", name="PALADIN", label = L["ClassPaladin"], sublabel = "" },
+            { key = "deathknight_tank", name="DEATHKNIGHT", label = L["ClassDeathknight"], sublabel = "" },
+            { key = "warrior_tank", name="WARRIOR", label = L["ClassWarrior"], sublabel = "" },
+            { key = "druid_feral_tank", name="DRUID", label = L["ClassDruid"], sublabel = "" },
         },
         dps = {
-            { key = "paladin_retribution", name="PALADIN", label = L["ClassPaladinRetribution"] },
-            { key = "deathknight_frost", name="DEATHKNIGHT", label = L["ClassDeathknightFrost"] },
-            { key = "deathknight_unholy", name="DEATHKNIGHT", label = L["ClassDeathknightUnholy"] },
-            { key = "warrior", name="WARRIOR", label = L["ClassWarrior"] },
-            { key = "rogue", name="ROGUE", label = L["ClassRogue"] },
-            { key = "druid_feral", name="DRUID", label = L["ClassDruidFeral"] },
-            { key = "shaman_enhancement", name="SHAMAN", label = L["ClassShamanEnhancement"] },
-            { key = "mage", name="MAGE", label = L["ClassMage"] },
-            { key = "warlock_affliction", name="WARLOCK", label = L["ClassWarlockAffliction"] },
-            { key = "warlock_demonology", name="WARLOCK", label = L["ClassWarlockDemonology"] },
-            { key = "priest", name="PRIEST", label = L["ClassPriest"] },
-            { key = "hunter", name="HUNTER", label = L["ClassHunter"] },
-            { key = "druid_balance", name="DRUID", label = L["ClassDruidBalance"] },
-            { key = "shaman_elemental", name="SHAMAN", label = L["ClassShamanElemental"] },
+            { key = "paladin_retribution", name="PALADIN", label = L["ClassPaladin"], sublabel = "" },
+            { key = "deathknight_frost", name="DEATHKNIGHT", label = L["ClassDeathknight"], sublabel = L["SubClassDeathknightFrost"] },
+            { key = "deathknight_unholy", name="DEATHKNIGHT", label = L["ClassDeathknight"], sublabel = L["SubClassDeathknightUnholy"] },
+            { key = "warrior", name="WARRIOR", label = L["ClassWarrior"], sublabel = "" },
+            { key = "rogue", name="ROGUE", label = L["ClassRogue"], sublabel = "" },
+            { key = "druid_feral", name="DRUID", label = L["ClassDruid"], sublabel = L["SubClassDruidFeral"] },
+            { key = "shaman_enhancement", name="SHAMAN", label = L["ClassShaman"], sublabel = L["SubClassShamanEnhancement"] },
+            { key = "mage", name="MAGE", label = L["ClassMage"], sublabel = "" },
+            { key = "warlock_affliction", name="WARLOCK", label = L["ClassWarlock"], sublabel = L["SubClassWarlockAffliction"] },
+            { key = "warlock_demonology", name="WARLOCK", label = L["ClassWarlock"], sublabel = L["SubClassWarlockDemonology"] },
+            { key = "priest", name="PRIEST", label = L["ClassPriest"], sublabel = "" },
+            { key = "hunter", name="HUNTER", label = L["ClassHunter"], sublabel = "" },
+            { key = "druid_balance", name="DRUID", label = L["ClassDruid"], sublabel = L["SubClassDruidBalance"] },
+            { key = "shaman_elemental", name="SHAMAN", label = L["ClassShaman"], sublabel = L["SubClassShamanElemental"] },
         },
         healer = {
-            { key = "shaman", name="SHAMAN", label = L["ClassShaman"] },
-            { key = "druid", name="DRUID", label = L["ClassDruid"] },
-            { key = "priest_discipline", name="PRIEST", label = L["ClassPriestDiscipline"] },
-            { key = "priest_holy", name="PRIEST", label = L["ClassPriestHoly"] },
-            { key = "paladin", name="PALADIN", label = L["ClassPaladin"] },
+            { key = "shaman", name="SHAMAN", label = L["ClassShaman"], sublabel = "" },
+            { key = "druid", name="DRUID", label = L["ClassDruid"], sublabel = "" },
+            { key = "priest_discipline", name="PRIEST", label = L["ClassPriest"], sublabel = L["SubClassPriestDiscipline"] },
+            { key = "priest_holy", name="PRIEST", label = L["ClassPriest"], sublabel = L["SubClassPriestHoly"] },
+            { key = "paladin", name="PALADIN", label = L["ClassPaladin"], sublabel = "" },
         },
     }
 
@@ -340,4 +397,74 @@ function Utils.copyToClipboard(text)
         preferredIndex = 3,
     }
     StaticPopup_Show("COPY_TO_CLIPBOARD")
+end
+
+-- Function that obtains the current timestamp
+function Utils.GetCurrentTimestamp()
+    return time()
+end
+
+-- Function that formats a date according to the current locale
+function Utils.FormatDate(timestamp)
+    return date("%d-%m-%Y", timestamp)
+end
+
+-- Function that formats a date and time according to the current locale
+function Utils.FormatDateTime(timestamp)
+    return date("%d-%m-%Y %H:%M", timestamp)
+end
+
+-- Function that checks if a player is in the guild
+function Utils.IsPlayerInGuild(playerName)
+    if not IsInGuild() then return false end
+    
+    local numGuildMembers = GetNumGuildMembers()
+    for i = 1, numGuildMembers do
+        local name, rank, rankIndex, level, class, zone, note, officernote, online, status = GetGuildRosterInfo(i)
+        if name and name == playerName then
+            return true
+        end
+    end
+    return false
+end
+
+-- Function that detects the role of a player based on their assigned role or specialization. Returns "TANK", "HEALER", or "DAMAGER".
+function Utils.DetectPlayerRole(unit)
+    local role = UnitGroupRolesAssigned(unit)
+    if role and role ~= "NONE" then
+        return role 
+    end
+    return "DAMAGER"
+end
+
+-- Funtion that returns the color code for a class, if the class is not found it returns white color
+function Utils.GetClassColor(class)
+    local classColor = RAID_CLASS_COLORS[class]
+    if classColor then
+        return string.format("|cff%02x%02x%02x", classColor.r * 255, classColor.g * 255, classColor.b * 255)
+    end
+    return "|cffFFFFFF"
+end
+
+-- Function that returns the display name of an instance based on its key and level, if the instance is not found it returns "Unknown"
+function Utils.GetInstanceDisplayName(instance, instanceLevel)
+    local instances = Utils.getInfoInstances()
+    if instances[instance] then
+        local difficultyValue = Utils.getRaidDifficultyValueIdByKey(instance, instanceLevel)
+        return instances[instance].label .. " " .. (difficultyValue or "")
+    end
+    return L["Unknown"]
+end
+
+-- Function that returns the class name of a player based on their role and class name
+function Utils.GetClassNameLocale(role, className)
+    local classList = Utils.getRoleClassList(role)
+    if classList then
+        for _, classInfo in ipairs(classList) do
+            if classInfo.name == className then
+                return classInfo.label
+            end
+        end
+    end
+    return L["Unknown"]
 end
