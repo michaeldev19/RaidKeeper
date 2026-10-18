@@ -7,7 +7,7 @@ _G.RaidPrep = RaidPrep
 local L = AceLocale:GetLocale("RaidPrep")
 
 RaidPrep.lastRaidDifficultyTime = 0
-RaidPrep.lastRaidDifficultyId = Utils.getRaidDifficultyKeyById(nil, 1)
+RaidPrep.lastRaidDifficultyId = Utils.GetRaidDifficultyKeyById(nil, 1)
 RaidPrep.automaticAnnouncementTimer = nil
 
 -- Function that initializes the database
@@ -67,6 +67,8 @@ function RaidPrep:GetDefault()
                 multiline = ""
             },
             rules = {},
+            resetDay = 3,
+            resetHour = 9,
             historyLimit = 100,
             history = {},
         },
@@ -104,7 +106,7 @@ function RaidPrep:GetMenu()
                                 name = L["OP_RaidInstance"],
                                 desc = L["TT_RaidInstance"],
                                 order = 1,
-                                values = Utils.getInstancesForSelect(),
+                                values = Utils.GetInstancesForSelect(),
                                 get = function() return self.db.profile.raid.instance end,
                                 set = function(info, value)
                                     self.db.profile.raid.instance = value
@@ -145,7 +147,7 @@ function RaidPrep:GetMenu()
                                 name = L["OP_LootType"],
                                 desc = L["TT_LootType"],
                                 order = 4,
-                                values = function() return Utils.getLootType() end,
+                                values = function() return Utils.GetLootType() end,
                                 get = function() return self.db.profile.raid.loot end,
                                 set = function(info, value)
                                     self.db.profile.raid.loot = value
@@ -657,7 +659,7 @@ end
 
 -- Function that get the levels of the instances 
 function RaidPrep:GetInstanceLevel()
-    local values, order = Utils.buildInstanceLevel(self.db.profile.raid.instance)
+    local values, order = Utils.BuildInstanceLevel(self.db.profile.raid.instance)
     local instanceLevel = {}
     for _, item in ipairs(order) do
         instanceLevel[item.key] = item.value
@@ -680,24 +682,24 @@ function RaidPrep:SetRaidDifficulty()
     local currentTime = GetTime()
     if currentTime - self.lastRaidDifficultyTime < 60 then
         local remainingTime = 60 - (currentTime - self.lastRaidDifficultyTime)
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["InvalidChangeRaidDifficulty"], remainingTime))
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["InvalidChangeRaidDifficulty"], remainingTime))
         return
     end
 
     local isInRaid, memberType, _ = self:HasRaidSendPermission()
 
     if not isInRaid then
-        SetRaidDifficulty(Utils.getRaidDifficultyIdByKey(instance, instanceLevel))
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["RaidDifficultyChanged"]) .. Utils.getRaidDifficultyLabelIdByKey(instance, instanceLevel) .. ".")
+        SetRaidDifficulty(Utils.GetRaidDifficultyIdByKey(instance, instanceLevel))
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["RaidDifficultyChanged"]) .. Utils.GetRaidDifficultyLabelIdByKey(instance, instanceLevel) .. ".")
         return
     end
     
     if memberType == "LEADER" then
-        SetRaidDifficulty(Utils.getRaidDifficultyIdByKey(instance, instanceLevel))
+        SetRaidDifficulty(Utils.GetRaidDifficultyIdByKey(instance, instanceLevel))
         self.lastRaidDifficultyTime = currentTime
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["RaidDifficultyChanged"]) .. Utils.getRaidDifficultyLabelIdByKey(instance, instanceLevel) .. ".")
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. string.format(L["RaidDifficultyChanged"]) .. Utils.GetRaidDifficultyLabelIdByKey(instance, instanceLevel) .. ".")
     else
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
     end
 end
 
@@ -714,22 +716,22 @@ function RaidPrep:UpdateRaidDifficultyFromGame()
     if instanceLevel and instanceLevel ~= "" then
         self.lastRaidDifficultyId = instanceLevel
     else
-        self.lastRaidDifficultyId = Utils.getRaidDifficultyKeyById(nil, 1)
+        self.lastRaidDifficultyId = Utils.GetRaidDifficultyKeyById(nil, 1)
         updateInstance = true
     end
-    local difficulty = Utils.getRaidDifficultyKeyById(nil, GetRaidDifficulty())
+    local difficulty = Utils.GetRaidDifficultyKeyById(nil, GetRaidDifficulty())
     if updateInstance or self.lastRaidDifficultyId ~= difficulty then
         self.db.profile.raid.instanceLevel = difficulty
     end
 
-    local _, order = Utils.buildInstanceLevel(instance)
+    local _, order = Utils.BuildInstanceLevel(instance)
     local numLevels = #order
     if numLevels == 2 then
-        if difficulty == Utils.getRaidDifficultyKeyById(nil, 3) then
-            self.db.profile.raid.instanceLevel = Utils.getRaidDifficultyKeyById(instance, 1)
+        if difficulty == Utils.GetRaidDifficultyKeyById(nil, 3) then
+            self.db.profile.raid.instanceLevel = Utils.GetRaidDifficultyKeyById(instance, 1)
             RaidPrep:SetRaidDifficulty()
-        elseif difficulty == Utils.getRaidDifficultyKeyById(nil, 4) then
-            self.db.profile.raid.instanceLevel = Utils.getRaidDifficultyKeyById(instance, 2)
+        elseif difficulty == Utils.GetRaidDifficultyKeyById(nil, 4) then
+            self.db.profile.raid.instanceLevel = Utils.GetRaidDifficultyKeyById(instance, 2)
             RaidPrep:SetRaidDifficulty()
         end
     end
@@ -761,21 +763,21 @@ end
 -- Function that converts the current group to a raid, validating that the player is in a group, and that they are the leader of that group
 function RaidPrep:ConvertToRaid()
     if GetNumPartyMembers() == 0 then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r No estás en un grupo. No se puede convertir en banda.")
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r No estás en un grupo. No se puede convertir en banda.")
         return
     end
     if not IsPartyLeader() then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotGroupLeader"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotGroupLeader"])
         return
     end
 
     local isInRaid, _, _ = self:HasRaidSendPermission()
     if isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["YouAreInRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["YouAreInRaid"])
         return
     end
     ConvertToRaid()
-    Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["GroupConvertedToARaid"])
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["GroupConvertedToARaid"])
 end
 
 -- Function that changes the loot type.
@@ -785,7 +787,7 @@ function RaidPrep:ChangeLoot()
     local isInRaid, memberType, _ = self:HasRaidSendPermission()
 
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
 
@@ -798,10 +800,10 @@ function RaidPrep:ChangeLoot()
             SetLootMethod(currentLoot)
         end 
 
-        local lootypes = Utils.getLootType()
-        Utils.printMessage("|cff00ff00[RaidPrep]|r ".. L["LootChangedTo"] .. lootypes[currentLoot])
+        local lootypes = Utils.GetLootType()
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r ".. L["LootChangedTo"] .. lootypes[currentLoot])
     else
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
     end
 end
 
@@ -814,10 +816,10 @@ function RaidPrep:UpdateLootTypeFromGame()
     if not isInRaid then return end
     
     local lootMethod, masterLooterPlayer = GetLootMethod()
-    local validLootTypes = Utils.getLootType()
+    local validLootTypes = Utils.GetLootType()
 
     if not validLootTypes[lootMethod] then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["LootNotSupported"] .. tostring(lootMethod))
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["LootNotSupported"] .. tostring(lootMethod))
         return
     end
 
@@ -840,16 +842,16 @@ end
 -- Function that sends the pull or break timer message to the band chat, validates it in a raid, and if it has permissions
 function RaidPrep:SendPullOrBreak(type, time)
     if type == "pull" and not time then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["PullTimerNotSet"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["PullTimerNotSet"])
         return
     elseif type == "break" and not time then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["BreakTimerNotSet"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["BreakTimerNotSet"])
         return
     end
 
     local isInRaid, memberType, _ = self:HasRaidSendPermission()
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
     if memberType == "LEADER" or memberType == "OFFICER" then
@@ -863,14 +865,14 @@ function RaidPrep:SendPullOrBreak(type, time)
             ChatEdit_SendText(editBox, 0)
         end
     else
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
     end
 end
 
 function  RaidPrep:OpenRaidFrameAndReadyCheck()
     local isInRaid, memberType, _ = self:HasRaidSendPermission()
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
     if memberType == "LEADER" or memberType == "OFFICER" then
@@ -889,7 +891,7 @@ function  RaidPrep:OpenRaidFrameAndReadyCheck()
             DoReadyCheck()
         end, 0.3)
     else
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
     end
 end
 
@@ -898,7 +900,7 @@ function RaidPrep:SendBuffPaladin()
     local isInRaid, _, _ = self:HasRaidSendPermission()
 
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
 
@@ -920,7 +922,7 @@ function RaidPrep:SendBuffPaladin()
         and (not buffPaladinBlessingSanctuary or buffPaladinBlessingSanctuary == "")
         and (not buffPaladinBlessingWisdom or buffPaladinBlessingWisdom == "") 
         and (not buffPaladinSpecific or buffPaladinSpecific == "") then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffPaladinConfigured"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffPaladinConfigured"])
         return
     end
 
@@ -962,7 +964,7 @@ function RaidPrep:SendBuffWar()
     local isInRaid, _, _ = self:HasRaidSendPermission()
 
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
 
@@ -975,7 +977,7 @@ function RaidPrep:SendBuffWar()
 
     if (not buffWarBattleShout or buffWarBattleShout == "")
         and (not buffWarCommandingShout or buffWarCommandingShout == "") then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffWarConfigured"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffWarConfigured"])
         return
     end
 
@@ -1000,7 +1002,7 @@ function RaidPrep:SendBuffMage()
     local isInRaid, _, _ = self:HasRaidSendPermission()
 
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
 
@@ -1021,7 +1023,7 @@ function RaidPrep:SendBuffMage()
         and ((not player1 or player1 == "")
         or (not player2 or player2 == "")
         or (not player3 or player3 == "")) then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffMageConfigured"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NoBuffMageConfigured"])
         return
     end
 
@@ -1042,7 +1044,7 @@ end
 
 -- Function that returns the players in the band who can be tanks
 function RaidPrep:GetTankClassesRaidMembers()
-    local tankClasses = Utils.getTankClasses()
+    local tankClasses = Utils.GetTankClasses()
     local values = {}
     values[""] = L["NoneSelected"]
 
@@ -1061,7 +1063,7 @@ function RaidPrep:SendTankAnnouncement()
     local isInRaid, _, _ = self:HasRaidSendPermission()
 
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
 
@@ -1074,7 +1076,7 @@ function RaidPrep:SendTankAnnouncement()
     
     if (not mainTank or mainTank == "")
         and (not offTank or offTank == "") then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoTanksConfigured"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NoTanksConfigured"])
         return
     end
     
@@ -1105,7 +1107,7 @@ function RaidPrep:MarkRaidMember(playerName, iconId)
     local isInRaid, memberType, _ = self:HasRaidSendPermission()
 
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
 
@@ -1120,7 +1122,7 @@ function RaidPrep:MarkRaidMember(playerName, iconId)
             end
         end
     else
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
     end
 end
 
@@ -1131,7 +1133,7 @@ function RaidPrep:GetRaidMemberValues(classFilter)
     
     local function addIfMatch(unitToken, name)
         if not name then return end
-        local plain = Utils.plainName(name)
+        local plain = Utils.PlainName(name)
 
         if not classFilter or classFilter == "" then
             values[plain] = plain
@@ -1197,7 +1199,7 @@ function RaidPrep:SanitizeSavedRaidMembers()
 
     -- Get the list of current players in the raid
     local currentValues = {}
-    for classToken, _ in pairs(Utils.getPlayerBuffs()) do
+    for classToken, _ in pairs(Utils.GetPlayerBuffs()) do
         local ok, vals = pcall(function() return self:GetRaidMemberValues(classToken) end)
         if ok and type(vals) == "table" then
             for k, _ in pairs(vals) do
@@ -1207,13 +1209,13 @@ function RaidPrep:SanitizeSavedRaidMembers()
     end
 
     -- Update the `buffs` table by removing players who are no longer in the raid
-    for classToken, fields in pairs(Utils.getPlayerBuffs()) do
-        local dbKey, classTable = Utils.findClassTable(self.db.profile.buffs, classToken)
+    for classToken, fields in pairs(Utils.GetPlayerBuffs()) do
+        local dbKey, classTable = Utils.FindClassTable(self.db.profile.buffs, classToken)
         if classTable and type(classTable) == "table" then
             for _, field in ipairs(fields) do
                 local val = classTable[field]
                 if val and val ~= "" then
-                    local playerName = Utils.plainName(val)
+                    local playerName = Utils.PlainName(val)
                     if not currentValues[playerName] then
                         classTable[field] = ""
                         changed = true
@@ -1230,7 +1232,7 @@ function RaidPrep:SanitizeSavedRaidMembers()
     if self.db.profile.raid then
         local mainTank = self.db.profile.raid.mainTank
         if mainTank and mainTank ~= "" then
-            local playerName = Utils.plainName(mainTank)
+            local playerName = Utils.PlainName(mainTank)
             if not tankMembers[playerName] then
                 self.db.profile.raid.mainTank = ""
                 changed = true
@@ -1239,7 +1241,7 @@ function RaidPrep:SanitizeSavedRaidMembers()
 
         local offTank = self.db.profile.raid.offTank
         if offTank and offTank ~= "" then
-            local playerName = Utils.plainName(offTank)
+            local playerName = Utils.PlainName(offTank)
             if not tankMembers[playerName] then
                 self.db.profile.raid.offTank = ""
                 changed = true
@@ -1350,7 +1352,7 @@ function RaidPrep:BuildTabPlayersToSearch()
         func = function()
             if not RaidPrep.db or not RaidPrep.db.profile or not RaidPrep.db.profile.search then return end
             local message = RaidPrep.db.profile.search.message or ""
-            Utils.copyToClipboard(message)
+            Utils.CopyToClipboard(message)
         end,
     }
     order = order + 1
@@ -1399,9 +1401,9 @@ function RaidPrep:BuildComposeMessage()
     for _, role in ipairs(roles) do
         local roleName = ''
         if role == "dps" then
-            roleName = Utils.normalizeText(role, "upper")
+            roleName = Utils.NormalizeText(role, "upper")
         else
-            roleName = Utils.normalizeText(role, "capitalize")
+            roleName = Utils.NormalizeText(role, "capitalize")
         end
         
         args["row" .. roleName] = {
@@ -1413,7 +1415,7 @@ function RaidPrep:BuildComposeMessage()
         }
 
         local roleOrder = 1
-        for _, info in ipairs(Utils.getRoleClassList(role)) do
+        for _, info in ipairs(Utils.GetRoleClassList(role)) do
             local key = info.key
             local label = info.label or key
             if info.sublabel and info.sublabel ~= "" then
@@ -1639,7 +1641,7 @@ function RaidPrep:StartAutomaticAnnouncements()
     if not self.db or not self.db.profile or not self.db.profile.search then return end
 
     if self.automaticAnnouncementTimer then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementAlreadyInProgress"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementAlreadyInProgress"])
         return
     end
 
@@ -1649,7 +1651,7 @@ function RaidPrep:StartAutomaticAnnouncements()
     local totalTime = duration * 60
     local elapsedTime = 0
 
-    Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementStarted"])
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementStarted"])
 
     local function sendAnnouncement()
         local message = self.db.profile.search.message or ""
@@ -1674,10 +1676,10 @@ function RaidPrep:StartAutomaticAnnouncements()
 
     self.automaticAnnouncementTimer = self:ScheduleRepeatingTimer(function()
         if elapsedTime >= totalTime then
-            Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementFinished"])
+            Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementFinished"])
             self:CancelTimer(self.automaticAnnouncementTimer)
             self.automaticAnnouncementTimer = nil
-            LibStub("AceConfigRegistry-3.0"):NotifyChange("RaidPrep")
+            RaidPrep:RefreshDialogIfOpen()
             return
         end
 
@@ -1685,7 +1687,7 @@ function RaidPrep:StartAutomaticAnnouncements()
         elapsedTime = elapsedTime + interval
     end, interval)
 
-    LibStub("AceConfigRegistry-3.0"):NotifyChange("RaidPrep")
+    RaidPrep:RefreshDialogIfOpen()
 end
 
 -- Function that stops the automatic announcements
@@ -1693,8 +1695,8 @@ function RaidPrep:StopAutomaticAnnouncements()
     if self.automaticAnnouncementTimer then
         self:CancelTimer(self.automaticAnnouncementTimer)
         self.automaticAnnouncementTimer = nil
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementStopped"])
-        LibStub("AceConfigRegistry-3.0"):NotifyChange("RaidPrep")
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementStopped"])
+        RaidPrep:RefreshDialogIfOpen()
     end
 end
 
@@ -1710,11 +1712,11 @@ function RaidPrep:UpdateMsgPlayersToSearch()
 
     local finalMessage = L["Assembly"]
     if self.db.profile.raid.instance and self.db.profile.raid.instance ~= "" then
-        finalMessage = finalMessage .. " " .. Utils.getInstanceValueByKey(self.db.profile.raid.instance)
+        finalMessage = finalMessage .. " " .. Utils.GetInstanceValueByKey(self.db.profile.raid.instance)
     end
     if self.db.profile.raid.instance and self.db.profile.raid.instance ~= ""
         and self.db.profile.raid.instanceLevel and self.db.profile.raid.instanceLevel ~= "" then
-        finalMessage = finalMessage .. " " .. Utils.getRaidDifficultyValueIdByKey(self.db.profile.raid.instance, self.db.profile.raid.instanceLevel)
+        finalMessage = finalMessage .. " " .. Utils.GetRaidDifficultyValueIdByKey(self.db.profile.raid.instance, self.db.profile.raid.instanceLevel)
     end
 
     if self.db.profile.search.text1 and self.db.profile.search.text1 ~= "" then
@@ -1724,7 +1726,7 @@ function RaidPrep:UpdateMsgPlayersToSearch()
     local roles = { "tank", "dps", "healer" }
     local roleMessages = {}
     for _, role in ipairs(roles) do
-        local roleClasses = Utils.getRoleClassList(role)
+        local roleClasses = Utils.GetRoleClassList(role)
         local classList = {}
         for _, classInfo in ipairs(roleClasses) do
             local key = classInfo.key
@@ -1752,7 +1754,7 @@ function RaidPrep:UpdateMsgPlayersToSearch()
     end
 
     if self.db.profile.search.uppercase == true then
-        finalMessage = Utils.normalizeText(finalMessage, "upper")
+        finalMessage = Utils.NormalizeText(finalMessage, "upper")
     end
 
     if self.db.profile.search.countMembers == true then
@@ -1821,9 +1823,9 @@ function RaidPrep:BuildTabClassAliases()
 
         local roleName = ''
         if role == "dps" then
-            roleName = Utils.normalizeText(role, "upper")
+            roleName = Utils.NormalizeText(role, "upper")
         else
-            roleName = Utils.normalizeText(role, "capitalize")
+            roleName = Utils.NormalizeText(role, "capitalize")
         end
 
         args[role .. "_header"] = {
@@ -1833,7 +1835,7 @@ function RaidPrep:BuildTabClassAliases()
         }
         order = order + 1
 
-        local roleClasses = Utils.getRoleClassList(role)
+        local roleClasses = Utils.GetRoleClassList(role)
         for _, info in ipairs(roleClasses) do
             local key = info.key
             local label = info.label or key
@@ -2029,12 +2031,12 @@ function RaidPrep:SendMsgSingleLine(text)
     local isInRaid, _, _ = self:HasRaidSendPermission()
 
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
 
     if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
         return
     end
 
@@ -2048,20 +2050,20 @@ end
 function RaidPrep:SendMsgMultiLine(text)
     local isInRaid, memberType, _ = self:HasRaidSendPermission()
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
     if memberType == "LEADER" or memberType == "OFFICER" then
         RaidPrep:ProcessMultiLineMessageSending(text)
     else
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
     end
 end
 
 -- Function that processes the multi-line message, splits it into lines and sends them with a delay to avoid spamming issues
 function RaidPrep:ProcessMultiLineMessageSending(text)
     if not text or text == "" then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NoMessageConfigured"])
         return
     end
 
@@ -2112,7 +2114,7 @@ function RaidPrep:InitializeRulesDB()
     if not self.db.profile.rules then
         self.db.profile.rules = {}
     end
-    local instances = Utils.getInfoInstances()
+    local instances = Utils.GetInfoInstances()
     for instanceKey, instanceData in pairs(instances) do
         if not self.db.profile.rules[instanceKey] then
             self.db.profile.rules[instanceKey] = {}
@@ -2128,7 +2130,7 @@ end
 -- Function that builds the raid rules sections for each instance and difficulty available
 function RaidPrep:BuildRaidRulesArgs(baseOrder)
     local args = {}
-    local instances = Utils.getInfoInstances()
+    local instances = Utils.GetInfoInstances()
     baseOrder = baseOrder or 30
 
     local instanceOrder = {
@@ -2214,7 +2216,7 @@ end
 function RaidPrep:SendMsgRules(text)
     local isInRaid, memberType, _ = self:HasRaidSendPermission()
     if not isInRaid then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
         return
     end
     if memberType == "LEADER" or memberType == "OFFICER" then
@@ -2227,12 +2229,12 @@ function RaidPrep:SendMsgRules(text)
         end
 
         if instance and instanceLevel then
-            local level = Utils.getRaidDifficultyValueIdByKey(instance, instanceLevel)
+            local level = Utils.GetRaidDifficultyValueIdByKey(instance, instanceLevel)
             self:SendMessageRaid(L["RulesFor"] .. L[instance] .. " " .. level)
         end
 
         RaidPrep:ProcessMultiLineMessageSending(text)
     else
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
     end
 end

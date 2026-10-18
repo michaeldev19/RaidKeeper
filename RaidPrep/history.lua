@@ -23,6 +23,23 @@ RaidPrep.raidHistoryRightPanel = nil
 RaidPrep.selectedHistoryTimestamp = nil
 RaidPrep.editNoteDialog = nil
 RaidPrep.roleSelectorDialog = nil
+--
+RaidPrep.currentEncounter = nil
+--RaidPrep.inCombat = false
+--RaidPrep.combatStartTime = nil
+RaidPrep.currentBossTarget = nil
+--
+RaidPrep.inCombat = RaidPrep.inCombat or false
+RaidPrep.combatStartTime = RaidPrep.combatStartTime or nil
+RaidPrep.currentInstanceID = nil
+RaidPrep.currentInstanceNameGame = nil
+RaidPrep.currentInstanceKey = nil
+RaidPrep.currentDifficultyID = nil
+RaidPrep.currentBossFight = nil
+RaidPrep.lastBossGUIDSeen = nil
+
+local INSTANCE_ID_RETRY_DELAY = 2.0
+local INSTANCE_ID_RETRY_MAX = 6
 
 StaticPopupDialogs["RAIDPREP_DELETE_RAID"] = {
     text = L["ConfirmDeleteRaid"],
@@ -169,7 +186,7 @@ function RaidPrep:RefreshHistoryList()
     self.raidHistoryLeftPanel:AddChild(leftTitle)
 
     -- Action button
-    local buttonGroup = AceGUI:Create("SimpleGroup")
+    --[[ local buttonGroup = AceGUI:Create("SimpleGroup")
     buttonGroup:SetLayout("Flow")
     buttonGroup:SetFullWidth(true)
     self.raidHistoryLeftPanel:AddChild(buttonGroup)
@@ -188,18 +205,18 @@ function RaidPrep:RefreshHistoryList()
             self:RefreshHistoryList()
         end
     end)
-    buttonGroup:AddChild(saveButton)
+    buttonGroup:AddChild(saveButton) ]]
 
     -- Separator
-    local spacer2 = AceGUI:Create("Label")
+    --[[ local spacer2 = AceGUI:Create("Label")
     spacer2:SetText(" ")
     spacer2:SetFullWidth(true)
-    self.raidHistoryLeftPanel:AddChild(spacer2)
+    self.raidHistoryLeftPanel:AddChild(spacer2) ]]
 
     local container = AceGUI:Create("SimpleGroup")
     container:SetLayout("Fill")
     container:SetFullWidth(true)
-    container:SetHeight(475)
+    container:SetHeight(515)
     self.raidHistoryLeftPanel:AddChild(container)
 
     local scroll = AceGUI:Create("ScrollFrame")
@@ -223,8 +240,8 @@ function RaidPrep:RefreshHistoryList()
         local timestamp = entry.timestamp
         local data = entry.data
 
-        local instanceName = Utils.getInstanceValueByKey(data.instance)
-        local instanceIcon = Utils.getInstanceIconByKey(data.instance)
+        local instanceName = Utils.GetInstanceValueByKey(data.instance)
+        local instanceIcon = Utils.GetInstanceIconByKey(data.instance)
         local isSelected = (self.selectedHistoryTimestamp == timestamp)
 
         local itemGroup = AceGUI:Create("SimpleGroup")
@@ -459,7 +476,7 @@ function RaidPrep:RefreshPlayerList()
             roleText = L["DPS"]
         end
 
-        local playerRole = Utils.normalizeText(player.role, "lower")
+        local playerRole = Utils.NormalizeText(player.role, "lower")
         if playerRole == "damager" then playerRole = "dps" end
 
         local guildText = player.guild and "|cff00FF00Sí|r" or "|cff808080No|r"
@@ -582,7 +599,7 @@ function RaidPrep:ShowRoleSelector(player)
     local availableRoles = {}
 
     for _, role in ipairs(allRoles) do
-        local roleClasses = Utils.getRoleClassList(role.keyAlt)
+        local roleClasses = Utils.GetRoleClassList(role.keyAlt)
         local isAvailable = false
         for _, info in ipairs(roleClasses) do
             if info.name == player.class then
@@ -766,61 +783,190 @@ function RaidPrep:CleanOldHistory(maxEntries)
             self.db.profile.history[timestamp] = nil
         end
         if toDelete > 0 then
-            Utils.printMessage("|cffFF8000[RaidPrep]|r " .. string.format(L["OldRaidsDeleted"], toDelete, maxEntries))
+            Utils.PrintMessage("|cffFF8000[RaidPrep]|r " .. string.format(L["OldRaidsDeleted"], toDelete, maxEntries))
         end
     end
 end
 
--- Function that saves the current raid history
-function RaidPrep:SaveRaidHistory()
-    if not self.db.profile.raid.instance or not self.db.profile.raid.instanceLevel then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. (L["NoInstanceSelected"]))
-        return false
+--[[ function RaidPrep:PLAYER_REGEN_DISABLED()
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r Entrando en combate")
+    local inInstance, instanceType = IsInInstance()
+
+    if inInstance and instanceType == "raid" then
+        self.inCombat = true
+        self.combatStartTime = Utils.GetLocalTime()
+        self:CheckIfBossFight()
+    end
+end ]]
+
+--[[ function RaidPrep:PLAYER_REGEN_ENABLED()
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r Saliendo de combate")
+    self.inCombat = false
+    self.combatStartTime = nil
+    self.currentBossTarget = nil
+end ]]
+
+function RaidPrep:CheckIfBossFight()
+    for i = 1, GetNumRaidMembers() do
+        local unit = "raid" .. i .. "target"
+        if UnitExists(unit) and UnitClassification(unit) == "worldboss" then
+            self.currentBossTarget = {
+                name = UnitName(unit),
+                guid = UnitGUID(unit),
+            }
+            return true
+        end
     end
 
-    local players = self:GetCurrentRaidData()
-    if not players then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
-        return false
+    if UnitExists("target") and UnitClassification("target") == "worldboss" then
+        self.currentBossTarget = {
+            name = UnitName("target"),
+            guid = UnitGUID("target"),
+        }
+        return true
     end
 
+    return false
+end
+
+--[[ function RaidPrep:COMBAT_LOG_EVENT_UNFILTERED(timestamp, event, hideCaster, sourceGUID, sourceName, sourceFlags, sourceRaidFlags, destGUID, destName, destFlags, destRaidFlags, ...)
+    local inInstance, instanceType = IsInInstance()
+    if not inInstance or instanceType ~= "raid" then
+        return
+    end
+
+    if event == "UNIT_DIED" then
+        local isBoss = bit.band(destFlags, COMBATLOG_OBJECT_TYPE_NPC) > 0 and bit.band(destFlags, COMBATLOG_OBJECT_CONTROL_NPC) > 0
+        if isBoss and destName then
+            Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Muerte detectada: %s", destName))
+        end
+    end
+
+    if event == "SWING_DAMAGE" or event == "SPELL_DAMAGE" or event == "RANGE_DAMAGE" then
+        if not self.currentBossTarget then
+            local isBoss = bit.band(destFlags, COMBATLOG_OBJECT_TYPE_NPC) > 0
+            if isBoss and destName then
+                Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Daño detectado a posible jefe: %s", destName))
+            end
+        end
+    end
+
+end ]]
+
+--[[ function RaidPrep:ENCOUNTER_START(event, encounterID, encounterName, difficultyID, raidSize)
+    Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r %s: %s (ID: %d)", "Encuentro iniciado", encounterName, encounterID))
+    local inInstance, instanceType = IsInInstance()
+    if inInstance and instanceType == "raid" then
+        local name, instanceType, difficultyIndex, difficultyName, maxPlayers, dynamicDifficulty, isDynamic, instanceID = GetInstanceInfo()
+        Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r %s: %s (ID: %d) en %s (ID: %d)", "Encuentro iniciado", encounterName, encounterID, name, instanceID))
+        self.currentEncounter = {
+            encounterID = encounterID,
+            encounterName = encounterName,
+            instanceID = instanceID,
+            startTime = Utils.GetLocalTime(),
+        }
+    end
+end ]]
+
+--[[ function RaidPrep:ENCOUNTER_END(event, encounterID, encounterName, difficultyID, raidSize, endStatus)
+    Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r %s: %s (ID: %d)", "Encuentro finalizado", encounterName, encounterID))
+    if endStatus == 1 then
+        local inInstance, instanceType = IsInInstance()
+        if inInstance and instanceType == "raid" then
+            local name, _instanceType, difficultyIndex, difficultyName, maxPlayers, dynamicDifficulty, isDynamic, instanceID = GetInstanceInfo()
+            Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r %s: %s (ID: %d) en %s (ID: %d)", "Encuentro finalizado", encounterName, encounterID, name, instanceID))
+            if instanceID and instanceID > 0 then
+                local endTime = Utils.GetLocalTime()
+                local combatDuration = nil
+                if self.currentEncounter and self.currentEncounter.encounterID == encounterID then
+                    combatDuration = endTime - self.currentEncounter.startTime
+                end
+                self:SaveRaidHistory(instanceID, name, difficultyIndex, encounterName, self.currentEncounter.startTime, endTime, combatDuration)
+            end
+        end
+    end
+    self.currentEncounter = nil
+end ]]
+
+-- Function that saves the raid history for the given instance data, either by creating a new entry or updating an existing
+-- one if the instance ID is already recorded within the current reset period.
+function RaidPrep:SaveRaidHistory(instanceID, instanceName, difficulty, bossName, startTime, endTime, combatDuration)
+    if instanceID and instanceID > 0 then
+        local players = self:GetCurrentRaidData()
+        if not players then
+            Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaid"])
+            return false
+        end
+        local existingTimestamp = self:FindHistoryByInstanceID(instanceID)
+        if existingTimestamp then
+            return RaidPrep:UpdateRaidHistory(existingTimestamp)
+        else
+            return RaidPrep:CreateRaidHistory(instanceID, instanceName, difficulty, players, bossName, startTime, endTime, combatDuration)
+        end
+    else
+        return false
+    end
+end
+
+-- Function that creates a new raid history entry with the given data, after cleaning old entries if the limit is exceeded
+function RaidPrep:CreateRaidHistory(instanceID, instanceKey, difficulty, players, bossID, bossName, startTime, endTime, combatDuration)
+    -- Clean old history entries before saving the new one
     local maxHistory = self.db.profile.historyLimit or 100
     self:CleanOldHistory(maxHistory)
 
-    local timestamp = Utils.GetCurrentTimestamp()
-    local instanceName = Utils.GetInstanceDisplayName(self.db.profile.raid.instance, self.db.profile.raid.instanceLevel)
-    local difficulty = Utils.getRaidDifficultyValueIdByKey(self.db.profile.raid.instance, self.db.profile.raid.instanceLevel)
+    local timestamp = startTime or Utils.GetLocalTime()
+    local instance = instanceKey or self.db.profile.raid.instance
+    local instanceLevel = Utils.GetRaidDifficultyKeyById(instance, difficulty) or self.db.profile.raid.instanceLevel
+    local instanceNameFull = Utils.GetInstanceDisplayName(instance, instanceLevel) or ""
+    local difficultyText = Utils.GetRaidDifficultyValueIdByKey(instance, instanceLevel) or ""
+    local endTimeInstance = endTime or Utils.GetLocalTime()
+    local duration = combatDuration or 0
 
     self.db.profile.history[tostring(timestamp)] = {
         timestamp = timestamp,
         date = Utils.FormatDate(timestamp),
         dateTime = Utils.FormatDateTime(timestamp),
-        instance = self.db.profile.raid.instance,
-        instanceLevel = self.db.profile.raid.instanceLevel,
-        instanceName = instanceName,
-        difficulty = difficulty or "",
+        instance = instance,
+        instanceLevel = instanceLevel,
+        instanceName = instanceNameFull,
+        difficulty = difficultyText,
         note = "",
         players = players,
+        instanceID = instanceID,
+        endTime = endTimeInstance,
+        totalDuration = duration,
+        bossKills = {
+            {
+                order = 1,
+                id = bossID or 0,
+                name = bossName,
+                startTime = Utils.FormatDateTime(startTime),
+                endTime = Utils.FormatDateTime(endTime),
+                duration = duration,
+            }
+        },
     }
 
-    Utils.printMessage("|cff00ff00[RaidPrep]|r " .. (L["RaidHistorySaved"] or "Historial de banda guardado."))
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["RaidHistorySaved"])
+
     return true
 end
 
 -- Function that updates raid history
-function RaidPrep:UpdateRaidHistory(timestamp)
-    if not self.db.profile.history[timestamp] then
-        return false
-    end
-
-    local players = self:GetCurrentRaidData()
-    if not players then
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. (L["NotInRaid"] or "No estás en una banda."))
-        return false
-    end
-
+function RaidPrep:UpdateRaidHistory(instanceID, timestamp, players, bossID, bossName, startTime, endTime, combatDuration)
     local history = self.db.profile.history[timestamp]
 
+    if not history then
+        return false
+    end
+
+    local endTimeInstance = endTime or Utils.GetLocalTime()
+
+    history.instanceID = instanceID or 0
+    history.endTime = endTimeInstance
+    history.totalDuration = history.endTime - history.timestamp
+
+    -- Update players information
     for name, data in pairs(players) do
         if not history.players[name] then
             history.players[name] = data
@@ -830,7 +976,50 @@ function RaidPrep:UpdateRaidHistory(timestamp)
         end
     end
 
-    Utils.printMessage("|cff00ff00[RaidPrep]|r " .. (L["RaidHistoryUpdated"] or "Historial actualizado."))
+    -- Update boss kill information
+    if bossName then
+        if not history.bossKills then
+            history.bossKills = {}
+        end
+
+        local existingKill = nil
+        if bossID and bossID > 0 then
+            for _, kill in ipairs(history.bossKills) do
+                if kill.id == bossID then
+                    existingKill = kill
+                    break
+                end
+            end
+        else
+            for _, kill in ipairs(history.bossKills) do
+                if kill.name == bossName then
+                    existingKill = kill
+                    break
+                end
+            end
+        end
+
+        if existingKill then
+            existingKill.endTime = Utils.FormatDateTime(endTimeInstance)
+            existingKill.duration = (tonumber(existingKill.duration) or 0) + (combatDuration or 0)
+        else
+            table.insert(history.bossKills, {
+                order = #history.bossKills + 1,
+                id = bossID or 0,
+                name = bossName,
+                startTime = Utils.FormatDateTime(startTime),
+                endTime = Utils.FormatDateTime(endTimeInstance),
+                duration = combatDuration or 0,
+            })
+
+            table.sort(history.bossKills, function(a, b)
+                return a.id < b.id
+            end)
+        end
+    end
+
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. (L["RaidHistoryUpdated"] or "Historial actualizado."))
+
     return true
 end
 
@@ -838,7 +1027,7 @@ end
 function RaidPrep:DeleteRaidHistory(timestamp)
     if self.db.profile.history[timestamp] then
         self.db.profile.history[timestamp] = nil
-        Utils.printMessage("|cff00ff00[RaidPrep]|r " .. (L["RaidHistoryDeleted"] or "Historial eliminado."))
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. (L["RaidHistoryDeleted"] or "Historial eliminado."))
         return true
     end
     return false
@@ -1002,7 +1191,7 @@ function RaidPrep:GenerateExportText(history)
 
             for _, player in ipairs(rolePlayers) do
 
-                local playerRole = Utils.normalizeText(player.role, "lower")
+                local playerRole = Utils.NormalizeText(player.role, "lower")
                 if playerRole == "damager" then playerRole = "dps" end
 
                 local guildIcon = player.guild and "[H]" or "   "
@@ -1052,4 +1241,361 @@ function RaidPrep:ShowHistoryStats()
     print("  " .. (L["TotalPlayers"]) .. ": " .. totalPlayers)
     print("  " .. (L["MemoryUsage"]) .. ": " .. string.format("%.2f KB", memUsage))
     print("  " .. (L["HistoryLimit"]) .. ": " .. (self.db.profile.historyLimit or 100))
+end
+
+-------------------------------------------------
+-- Automatic saving of raids
+-------------------------------------------------
+
+-- Function that updates the current raid context by checking the game's instance information, and returns true if we are in a raid instance with valid data, or false otherwise.
+function RaidPrep:UpdateRaidContextFromGame()
+    if not Utils.IsRaidInstance() then
+        self.currentInstanceNameGame = nil
+        self.currentDifficultyID = nil
+        self.currentInstanceID = nil
+        self.currentInstanceKey = nil
+        return false
+    end
+
+    -- name, instanceType, difficultyID, difficultyName, maxPlayers, dynamicDifficulty, isDynamic, instanceID
+    local name, _, difficultyID, _, _, _, _, instanceID = GetInstanceInfo()
+
+    self.currentInstanceNameGame = name
+    self.currentDifficultyID = difficultyID
+    self.currentInstanceID = instanceID
+    self.currentInstanceKey = Utils.GetInstanceKeyByLabel(name)
+
+    return true
+end
+
+-- Function that tries to find a boss unit from the raid member targets and the current target, returning its GUID and mob ID if found, or nil otherwise
+function RaidPrep:FindBossUnitFromTargets()
+    local numMembers = GetNumRaidMembers()
+
+    for i = 1, numMembers do
+        local unit = "raid" .. i .. "target"
+        if UnitExists(unit) then
+            local guid = UnitGUID(unit)
+            local id = Utils.GetIdFromGUID(guid)
+            local found, mobID, bossName = Utils.GetBossByID(id)
+
+            if found then
+                return guid, mobID, bossName
+            end
+
+            if UnitClassification(unit) == "worldboss" then
+                return guid, id, nil
+            end
+        end
+    end
+
+    if UnitExists("target") then
+        local guid = UnitGUID("target")
+        local id = Utils.GetIdFromGUID(guid)
+        local found, mobID, bossName = Utils.GetBossByID(id)
+
+        if found then
+            return guid, mobID, bossName
+        end
+
+        if UnitClassification("target") == "worldboss" then
+            return guid, id, nil
+        end
+    end
+
+    return nil, nil, nil
+end
+
+-- Function that starts the boss timer if we are in combat and we have detected a boss unit
+function RaidPrep:StartBossTimerIfNeeded()
+    if self.currentBossFight then return end
+
+    local bossGUID, mobID, bossName = self:FindBossUnitFromTargets()
+
+    if not bossName then return end
+
+    self.currentBossFight = {
+        name = bossName,
+        guid = bossGUID,
+        mobID = mobID,
+        startTime = Utils.GetLocalTime(),
+    }
+    Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Combate contra jefe detectado: %s (GUID: %s, MobId: %s, Inicio: %s)",  self.currentBossFight.name, self.currentBossFight.guid, self.currentBossFight.mobID, self.currentBossFight.startTime))
+end
+
+-- Function that runs when a player enters combat, caching the data of the instance and the boss they are fighting
+function RaidPrep:PLAYER_REGEN_DISABLED()
+    if not Utils.IsRaidInstance() then return end
+
+    self.inCombat = true
+    self.combatStartTime = Utils.GetLocalTime()
+
+    -- Cache instance context
+    self:UpdateRaidContextFromGame()
+
+    -- Try immediate boss detection
+    self:StartBossTimerIfNeeded()
+end
+
+-- Function that runs when a player leaves combat, initializing the encounter data in the cache
+function RaidPrep:PLAYER_REGEN_ENABLED()
+    self.inCombat = false
+    self.combatStartTime = nil
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r Saliendo de combate")
+    --self.currentBossFight = nil
+    --self.lastBossGUIDSeen = nil
+end
+
+-- Function that runs during combat, detects whether an NPC has been damaged and whether it has died. If it is an instance boss, the respective history will be saved
+function RaidPrep:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, sourceGUID, sourceName, sourceFlags, destGUID, destName, destFlags)
+    if not Utils.IsRaidInstance() then return end
+    if not event then return end
+
+    if self.inCombat and (event == "SWING_DAMAGE" or event == "SPELL_DAMAGE" or event == "RANGE_DAMAGE") then
+        if not self.currentBossFight and destFlags and bit.band(destFlags, COMBATLOG_OBJECT_TYPE_NPC) > 0 then
+            local id =  Utils.GetIdFromGUID(destGUID)
+            local found, _, _ = Utils.GetBossByID(id)
+            if found then
+                self.lastBossGUIDSeen = destGUID
+                self:StartBossTimerIfNeeded()
+            end
+        end
+    end
+
+    if event == "UNIT_DIED" then
+        if destGUID and destName and destFlags and bit.band(destFlags, COMBATLOG_OBJECT_TYPE_NPC) > 0 then
+            local id =  Utils.GetIdFromGUID(destGUID)
+            local found, mobID, _ = Utils.GetBossByID(id)
+
+            if found and self.currentBossFight then
+                Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Inicio validación: (ID1: %s, ID2: %s)", self.currentBossFight.mobID, mobID))
+            end
+            if found and self.currentBossFight and self.currentBossFight.mobID == mobID then
+                Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Jefe guardado: %s (MobId: %s)", self.currentBossFight.name, self.currentBossFight.mobID))
+                Utils.PrintMessage("|cff00ff00[RaidPrep]|r Inicio de guardado de jefe muerto: " .. destName .. " (MobID: " .. mobID .. ")")
+                self:HandleBossKill(self.currentBossFight.name, destGUID, mobID)
+            end
+        end
+    end
+end
+
+-- Function that handles the boss kill event, calculating the fight duration and saving the history with the boss name and timestamps
+function RaidPrep:HandleBossKill(bossName, bossGUID, bossID)
+    if not bossName or not bossGUID or not bossID then return end
+    if not Utils.IsRaidInstance() then return end
+
+    local endTime = Utils.GetLocalTime()
+    local startTime = nil
+    if self.currentBossFight and self.currentBossFight.mobID == bossID then
+        startTime = self.currentBossFight.startTime
+        Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Fecha de inicio del combate 1: %s", Utils.FormatDateTime(startTime)))
+    else
+        startTime = self.combatStartTime or (endTime - 1)
+        Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Fecha de inicio del combate 2: %s", Utils.FormatDateTime(startTime)))
+    end
+
+    local duration = math.max(0, endTime - startTime)
+
+    Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Iniciando: Jefe Eliminado de la caché: %s (MobID: %s)", bossName, bossID))
+    self.currentBossFight = nil
+    self.lastBossGUIDSeen = nil
+    if not self.currentBossFight then
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r Fin: Jefe Eliminado de la caché.")
+    end
+
+    self:ScheduleGetOrCreate(bossID, bossName, startTime, endTime, duration)
+end
+
+-- Function that tries to get or create a raid history entry for the current instance and boss
+function RaidPrep:ScheduleGetOrCreate(bossID, bossName, bossStartTime, bossEndTime, bossDuration)
+    self._retryGeneration = (self._retryGeneration or 0) + 1
+    local myGeneration = self._retryGeneration
+
+    local function attempt(attemptsLeft)
+        if myGeneration ~= RaidPrep._retryGeneration then return end
+
+        if not Utils.IsRaidInstance() then return end
+
+        local instanceID, numSavedInstances = RaidPrep:GetInstanceID()
+        local firstInstanceWeek = false
+        if numSavedInstances == 0 then
+            firstInstanceWeek = true
+        end
+
+        if instanceID and instanceID > 0 then
+            RaidPrep:ExecuteGetOrCreate(instanceID, firstInstanceWeek, bossID, bossName, bossStartTime, bossEndTime, bossDuration)
+            return
+        end
+
+        if attemptsLeft <= 0 then
+            RaidPrep:ExecuteGetOrCreate(0, firstInstanceWeek, bossID, bossName, bossStartTime, bossEndTime, bossDuration)
+            return
+        end
+
+        if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+            C_Timer.After(INSTANCE_ID_RETRY_DELAY, function()
+                attempt(attemptsLeft - 1)
+            end)
+        else
+            RaidPrep:ExecuteGetOrCreate(0, firstInstanceWeek, bossID, bossName, bossStartTime, bossEndTime, bossDuration)
+            return
+        end
+    end
+
+    attempt(INSTANCE_ID_RETRY_MAX)
+end
+
+-- Function that checks the game's saved instance data to find the lockout ID of the current raid instance
+function RaidPrep:GetInstanceID()
+    local numSaved = GetNumSavedInstances()
+    local countSavedInstances = 0
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r Número de instancias guardadas: " .. numSaved)
+    for i = 1, numSaved do
+        local name, id, _, difficulty, locked, extended, _, isRaid, _, _, _, _ = GetSavedInstanceInfo(i)
+        Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Instancia guardada encontrada: %s (ID: %d, Dificultad: %d, Bloqueada: %s, Extendida: %s, EsRaid: %s)", name, id, difficulty, tostring(locked), tostring(extended), tostring(isRaid)))
+        if isRaid and locked and not extended then
+            countSavedInstances = countSavedInstances + 1
+            if name == self.currentInstanceNameGame and difficulty == self.currentDifficultyID then
+                Utils.PrintMessage(string.format("|cff00ff00[RaidPrep]|r Instancia guardada encontrada: %s (ID: %d, Dificultad: %d)", name, id, difficulty))
+                return id, countSavedInstances
+            end
+        end
+    end
+    return 0, countSavedInstances
+end
+
+function RaidPrep:ExecuteGetOrCreate(instanceID, firstInstanceWeek, bossID, bossName, bossStartTime, bossEndTime, bossDuration)
+    self:InitializeHistory()
+
+    if not self:UpdateRaidContextFromGame() then
+        return nil
+    end
+
+    local players = self:GetCurrentRaidData()
+    if not players then
+        return nil
+    end
+
+    local instanceKey = self.currentInstanceKey or self.db.profile.raid.instance
+    if not instanceKey or instanceKey == "" then return nil end
+
+    local difficultyID = self.currentDifficultyID or 1
+    local instanceLevel = Utils.GetRaidDifficultyKeyById(instanceKey, difficultyID) or self.db.profile.raid.instanceLevel
+    local existingTimestamp = nil
+
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r Primera instancia de la semana: " .. tostring(firstInstanceWeek) .. ", ID de instancia: " .. tostring(instanceID) .. ", Clave de instancia: " .. tostring(instanceKey) .. ", Nivel de instancia: " .. tostring(instanceLevel))
+
+    if not firstInstanceWeek then
+        if instanceID and instanceID > 0 then
+            Utils.PrintMessage("|cff00ff00[RaidPrep]|r Buscando historial por ID de instancia: " .. instanceID)
+            existingTimestamp = self:FindHistoryByInstanceID(instanceID)
+        end
+
+        if not existingTimestamp then
+            Utils.PrintMessage("|cff00ff00[RaidPrep]|r Buscando historial por clave de instancia: " .. instanceKey .. " (Nivel: " .. instanceLevel .. ")")
+            existingTimestamp = self:FindHistoryByInstanceKey(instanceKey, instanceLevel)
+        end
+    end
+
+    if existingTimestamp then
+        -- Update existing entry: new boss kill + refresh roster
+        self:UpdateRaidHistory(
+            instanceID, existingTimestamp, players,
+            bossID, bossName, bossStartTime, bossEndTime, bossDuration
+        )
+        self.selectedHistoryTimestamp = existingTimestamp
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r Historial actualizado: " .. bossName)
+    else
+        -- Create new entry: first boss kill of this raid in current reset
+        self:CreateRaidHistory(
+            instanceID, instanceKey, difficultyID, players,
+            bossID, bossName, bossStartTime, bossEndTime, bossDuration
+        )
+        self.selectedHistoryTimestamp = tostring(bossStartTime)
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r Historial creado: " .. bossName)
+    end
+
+    return self.selectedHistoryTimestamp
+end
+
+-- Function that checks the game's saved instance data to find the timestamp of the next raid reset, if available, by looking for locked raid instances and their reset times
+function RaidPrep:GetNextRaidReset()
+    local numSaved = GetNumSavedInstances()
+    for i = 1, numSaved do
+        local _, _, reset, _, locked, extended, _, isRaid, _ = GetSavedInstanceInfo(i)
+        if isRaid and locked and not extended and reset and reset > 0 then
+            return Utils.GetLocalTime() + reset
+        end
+    end
+    return nil
+end
+
+-- Function that calculates the timestamp of the next raid reset based on the configured reset day and hour, taking into account the current server time and date
+function RaidPrep:CalculateNextRaidReset()
+    local now = Utils.GetLocalTime()
+    local currentDate = date("*t", now)
+
+    local resetDay  = self.db.profile.resetDay  or 3   -- 0=Sunday .. 6=Saturday, 3=Wednesday
+    local resetHour = self.db.profile.resetHour or 9
+
+    local currentWeekday = tonumber(date("%w", now))
+    local daysUntilReset = (resetDay - currentWeekday) % 7
+
+    -- If today IS the reset day but reset hour already passed, push to next week
+    if daysUntilReset == 0 and currentDate.hour >= resetHour then
+        daysUntilReset = 7
+    end
+
+    local nextResetDate = date("*t", now + (daysUntilReset * 86400))
+    nextResetDate.hour = resetHour
+    nextResetDate.min = 0
+    nextResetDate.sec = 0
+
+    return time(nextResetDate)
+end
+
+-- Function that returns the timestamps of the last and next raid reset, using the game's data if available or calculating it if not
+function RaidPrep:GetCurrentResetPeriod()
+    local nextReset = self:GetNextRaidReset()
+
+    if not nextReset then
+        nextReset = self:CalculateNextRaidReset()
+    end
+
+    local lastReset = nextReset - 604800  -- 7 days in secondsAceGui
+    return lastReset, nextReset
+end
+
+-- Function that searches the raid history for an entry matching the given instance ID within the current reset period, returning its timestamp if found or nil otherwise
+function RaidPrep:FindHistoryByInstanceID(instanceID)
+    if not instanceID or instanceID == 0 then return nil end
+
+    local lastReset, nextReset = self:GetCurrentResetPeriod()
+    for ts, history in pairs(self.db.profile.history) do
+        local t = tonumber(ts)
+        if t and t >= lastReset and t < nextReset then
+            if history.instanceID == instanceID then
+                return ts
+            end
+        end
+    end
+
+    return nil
+end
+
+-- Function that searches the raid history for an entry matching the given instance key within the current reset period, returning its timestamp if found or nil otherwise
+function RaidPrep:FindHistoryByInstanceKey(instanceKey, instanceLevel)
+    if not instanceKey or instanceKey == "" then return nil end
+
+    local lastReset, nextReset = self:GetCurrentResetPeriod()
+    for ts, history in pairs(self.db.profile.history) do
+        local t = tonumber(ts)
+        if t and t >= lastReset and t < nextReset then
+            if history.instance == instanceKey and history.instanceLevel == instanceLevel then
+                return ts
+            end
+        end
+    end
+
+    return nil
 end

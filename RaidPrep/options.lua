@@ -17,8 +17,6 @@ end
 
 local L = AceLocale:GetLocale("RaidPrep")
 
-local C_Timer = C_Timer
-
 local PARENT_DISPLAY_NAME = "RaidPrep"
 local DIALOG_NAME = "RaidPrepDialog"
 
@@ -33,6 +31,9 @@ function RaidPrep:OnInitialize()
     self:RegisterEvent("PARTY_LOOT_METHOD_CHANGED", "UpdateLootTypeFromGame")
     self:RegisterEvent("CHAT_MSG_SYSTEM", "UpdateRaidDifficulty")
     self:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE", "OnChannelNotice")
+    self:RegisterEvent("PLAYER_REGEN_DISABLED")
+    self:RegisterEvent("PLAYER_REGEN_ENABLED")
+    self:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
 
     RaidPrep:InitializeRulesDB()
     self:RegisterOptions()
@@ -117,46 +118,83 @@ function RaidPrep:RegisterOptions()
     RaidPrep.optionsRegistered = true
 end
 
--- Function that opens the options panel, if it's already open it will close it
-function RaidPrep:OpenConfig()
-    function RaidPrep:OpenConfig()
-        local open = false
-        if AceConfigDialog.OpenFrames and AceConfigDialog.OpenFrames[DIALOG_NAME] then
-            open = true
-        end
-        if open then
-            AceConfigDialog:Close(DIALOG_NAME)
-        else
-            AceConfigDialog:Open(DIALOG_NAME)
-        end
-    end
+-- Delay used to group bursts of events (RAID_ROSTER_UPDATE fires several times per change)
+local REFRESH_DELAY = 0.3
 
+local function isDialogOpen()
+    return AceConfigDialog and AceConfigDialog.OpenFrames and AceConfigDialog.OpenFrames[DIALOG_NAME] ~= nil
+end
+
+-- Function that rebuilds the dialog options table with fresh data (roster, difficulty, loot...)
+function RaidPrep:RebuildDialogOptions()
     local dialogOptions = {
         name = PARENT_DISPLAY_NAME,
         type = "group",
         childGroups = "tree",
         args = RaidPrep:GetMenu(),
     }
-
     AceConfig:RegisterOptionsTable(DIALOG_NAME, dialogOptions)
+end
+
+-- Function that opens the options panel, if it's already open it will close it
+function RaidPrep:OpenConfig()
+    if isDialogOpen() then
+        AceConfigDialog:Close(DIALOG_NAME)
+        return
+    end
+
+    RaidPrep:RebuildDialogOptions()
     AceConfigDialog:SetDefaultSize(DIALOG_NAME, 835, 550)
 
     if InterfaceOptionsFrame then InterfaceOptionsFrame:Hide() end
-    return RaidPrep:OpenConfig()
+    AceConfigDialog:Open(DIALOG_NAME)
 end
 
--- Close and reopen the options panel
-function RaidPrep:RefreshDialogIfOpen()
-    if not AceConfigDialog then return end
-    if AceConfigDialog.OpenFrames and AceConfigDialog.OpenFrames[DIALOG_NAME] then
-        local reopen = function()
-            pcall(function() AceConfigDialog:Open(DIALOG_NAME) end)
-        end
-        AceConfigDialog:Close(DIALOG_NAME)
-        if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
-            C_Timer.After(0.01, reopen)
-        end
+-- Function that redraws the open panel in place, without closing it. The selected menu/tab, the size and the
+-- position of the window are kept because AceConfigDialog reuses the same frame and status table.
+-- If the user is typing in an edit box the refresh is postponed, so the unsaved text is not lost.
+local function doRefresh(option, tab)
+    RaidPrep.refreshTimer = nil
+    if not isDialogOpen() then
+        RaidPrep.pendingRefreshOption, RaidPrep.pendingRefreshTab = nil, nil
+        return
     end
+
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then
+        RaidPrep.refreshTimer = RaidPrep:ScheduleTimer(function() doRefresh(option, tab) end, REFRESH_DELAY)
+        return
+    end
+
+    RaidPrep.pendingRefreshOption, RaidPrep.pendingRefreshTab = nil, nil
+    RaidPrep:RebuildDialogOptions()
+    if option and tab then
+        AceConfigDialog:SelectGroup(DIALOG_NAME, option, tab)
+    elseif option then
+        AceConfigDialog:SelectGroup(DIALOG_NAME, option)
+    else
+        LibStub("AceConfigRegistry-3.0"):NotifyChange(DIALOG_NAME)
+    end
+end
+
+local function scheduleRefresh(option, tab)
+    if not isDialogOpen() then return end
+
+    -- Keep the most specific destination requested while waiting
+    if option then
+        RaidPrep.pendingRefreshOption, RaidPrep.pendingRefreshTab = option, tab
+    end
+
+    if RaidPrep.refreshTimer then
+        RaidPrep:CancelTimer(RaidPrep.refreshTimer, true)
+    end
+    RaidPrep.refreshTimer = RaidPrep:ScheduleTimer(function()
+        doRefresh(RaidPrep.pendingRefreshOption, RaidPrep.pendingRefreshTab)
+    end, REFRESH_DELAY)
+end
+
+-- Function that refreshes the options panel if it's open, keeping the current menu/tab
+function RaidPrep:RefreshDialogIfOpen()
+    scheduleRefresh()
 end
 
 -- Function that listens to roster changes to sanitize the saved raid members and refresh the options panel if it's open
@@ -166,54 +204,7 @@ function RaidPrep:OnRosterChanged(...)
     self:RefreshDialogIfOpen()
 end
 
--- Function to obtain OpenFrames keys that may correspond to add-on
-local function getOpenFramesKeys()
-    local keys = {}
-    if not AceConfigDialog or not AceConfigDialog.OpenFrames then return keys end
-    for key, frame in pairs(AceConfigDialog.OpenFrames) do
-        if tostring(key):find(DIALOG_NAME) or (type(frame) == "table" and frame.name == "RaidPrep") then
-            tinsert(keys, key)
-        end
-    end
-    return keys
-end
-
--- Function that closes and reopens the options panel with a delay to ensure it works correctly
+-- Function that refreshes the options panel if it's open and selects the given menu/tab
 function RaidPrep:RefreshDialogWithDelay(option, tab)
-    if not AceConfigDialog then return end
-
-    local openKeys = getOpenFramesKeys()
-    if #openKeys == 0 then
-        return
-    end
-
-    for _, key in ipairs(openKeys) do
-        pcall(function() AceConfigDialog:Close(key) end)
-    end
-
-    local dialogOptions = {
-        name = PARENT_DISPLAY_NAME,
-        type = "group",
-        childGroups = "tree",
-        args = RaidPrep:GetMenu(),
-    }
-
-    pcall(function() AceConfig:RegisterOptionsTable(DIALOG_NAME, dialogOptions) end)
-    pcall(function() AceConfigDialog:AddToBlizOptions(DIALOG_NAME, PARENT_DISPLAY_NAME) end)
-
-    local reopen = function()
-        pcall(function() AceConfigDialog:Open(DIALOG_NAME) end)
-        pcall(function() AceConfigDialog:SelectGroup(DIALOG_NAME, option, tab) end)
-    end
-
-    if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
-        C_Timer.After(0.05, reopen)
-    else
-        local okSched, AceTimer = pcall(function() return LibStub("AceTimer-3.0") end)
-        if okSched and AceTimer and type(AceTimer.ScheduleTimer) == "function" then
-            AceTimer.ScheduleTimer(self, reopen, 0.05)
-        else
-            pcall(reopen)
-        end
-    end
+    scheduleRefresh(option, tab)
 end

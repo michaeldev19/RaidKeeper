@@ -1,11 +1,18 @@
 ## Interface: 30300
 ## Title: RaidPrep
-## Author: Shinji
-## Version: 1.0
-## Notes: |cffcaf7faRaid Management & Communication Assistant|r
-## X-OptionalDeps: Ace3
-## X-Website: https://github.com/michaeldev19
+## Notes: |cffcaf7faRaid Raid and communication management assistant|r
+## Notes-esES: |cffcaf7faRaid Asistente de gestión de banda y comunicación|r
+## LoadOnDemand: 0
 ## SavedVariables: RaidPrep_DB
+## DefaultState: enabled
+## Author: Shinji
+## Version: 1.1
+## OptionalDeps: Ace3, LibBossIDs-1.0
+## X-Credits: La Liga de los Chux, guild of UltimoWow
+## X-Category: Management
+## X-Website: https://github.com/michaeldev19/RaidPrep
+
+libs\LibBossIDs-1.0\LibBossIDs-1.0.lua
 
 locale\localization.en.lua
 locale\localization.es.lua
