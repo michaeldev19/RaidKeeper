@@ -8,7 +8,6 @@ local L = AceLocale:GetLocale("RaidPrep")
 
 RaidPrep.lastRaidDifficultyTime = 0
 RaidPrep.lastRaidDifficultyId = Utils.GetRaidDifficultyKeyById(nil, 1)
-RaidPrep.automaticAnnouncementTimer = nil
 
 -- Function that initializes the database
 function RaidPrep:GetDefault()
@@ -23,6 +22,13 @@ function RaidPrep:GetDefault()
                 offTank = "",
                 pullTimer = 10,
                 breakTimer = 1,
+                readyCheckWarning = true,
+                bossLoot = "master",
+                groupLootAfterBoss = false,
+            },
+            assistants = {
+                autoPromote = true,
+                names = {},
             },
             buffs = {
                 paladin = {
@@ -57,6 +63,12 @@ function RaidPrep:GetDefault()
                 dps = {},
                 healer = {},
             },
+            freeMessage = {
+                message = "",
+                channels = {},
+                interval = 30,
+                duration = 1,
+            },
             classAliases = {
                 tank = {},
                 dps = {},
@@ -70,6 +82,10 @@ function RaidPrep:GetDefault()
             resetDay = 3,
             resetHour = 9,
             historyLimit = 100,
+            historyShowChat = true,
+            historyReloadPrompt = "never",
+            historyAutoSave = false,
+            historyDiagnosticLog = false,
             history = {},
         },
     }
@@ -88,8 +104,14 @@ function RaidPrep:GetMenu()
         type = "group",
         name = L["Option1"],
         order = 10,
-        childGroups = "tab",
+        childGroups = "tree",
         args = {
+            description = {
+                type = "description",
+                name = L["DescRaidControl"],
+                order = 1,
+                width = "full",
+            },
             tab_raid = {
                 type = "group",
                 name = L["Tab1Option1"],
@@ -142,11 +164,19 @@ function RaidPrep:GetMenu()
                                     RaidPrep:ConvertToRaid()
                                 end,
                             },
+                        },
+                    },
+                    rowLoot = {
+                        type = "group",
+                        inline = true,
+                        name = L["Loot"],
+                        order = 15,
+                        args = {
                             loot = {
                                 type = "select",
                                 name = L["OP_LootType"],
                                 desc = L["TT_LootType"],
-                                order = 4,
+                                order = 1,
                                 values = function() return Utils.GetLootType() end,
                                 get = function() return self.db.profile.raid.loot end,
                                 set = function(info, value)
@@ -154,130 +184,148 @@ function RaidPrep:GetMenu()
                                     RaidPrep:ChangeLoot()
                                 end,
                             },
+                            bossLoot = {
+                                type = "select",
+                                name = L["OP_BossLoot"],
+                                desc = L["TT_BossLoot"],
+                                order = 2,
+                                values = function()
+                                    local values = Utils.GetLootType()
+                                    values["none"] = L["DoNotChange"]
+                                    return values
+                                end,
+                                get = function() return self.db.profile.raid.bossLoot or "none" end,
+                                set = function(info, value)
+                                    self.db.profile.raid.bossLoot = value
+                                end,
+                            },
+                            groupLootAfterBoss = {
+                                type = "toggle",
+                                name = L["OP_GroupLootAfterBoss"],
+                                desc = L["TT_GroupLootAfterBoss"],
+                                order = 3,
+                                width = "full",
+                                get = function() return self.db.profile.raid.groupLootAfterBoss end,
+                                set = function(info, value)
+                                    self.db.profile.raid.groupLootAfterBoss = value
+                                    if not value then
+                                        RaidPrep.pendingGroupLoot = nil
+                                    end
+                                end,
+                            },
+                            groupLootAfterBossNote = {
+                                type = "description",
+                                name = "|cff808080" .. L["DescGroupLootAfterBoss"] .. "|r",
+                                order = 4,
+                                width = "full",
+                            },
                         },
                     },
                     row2 = {
                         type = "group",
                         inline = true,
-                        name = L["CheckAndPull"],
+                        name = L["AutoAssistants"],
                         order = 20,
                         args = {
-                            ready_check = {
-                                type = "execute",
-                                name = "|cff00FF00" .. L["Ready"] .. "|r",
+                            autoPromote = {
+                                type = "toggle",
+                                name = L["OP_AutoPromote"],
+                                desc = L["TT_AutoPromote"],
                                 order = 1,
-                                func = function()
-                                    RaidPrep:OpenRaidFrameAndReadyCheck()
+                                width = "full",
+                                get = function() return RaidPrep:GetAssistantsSettings().autoPromote end,
+                                set = function(info, value)
+                                    RaidPrep:GetAssistantsSettings().autoPromote = value
+                                    RaidPrep:PromoteAutoAssistants()
                                 end,
                             },
-                            pullTimer = {
-                                type = "range",
-                                name = L["OP_Pull"],
-                                desc = L["TT_Pull"],
+                            description = {
+                                type = "description",
+                                name = L["DescAutoAssistants"],
                                 order = 2,
-                                width = "default",
-                                min = 5,
-                                max = 120,
-                                step = 5,
-                                get = function() return self.db.profile.raid.pullTimer or 10 end,
-                                set = function(info, value)
-                                    self.db.profile.raid.pullTimer = value
-                                end,
+                                width = "full",
                             },
-                            launch_pull = {
-                                type = "execute",
-                                name = L["Start"],
+                            summary = {
+                                type = "description",
+                                name = function() return RaidPrep:GetAssistantsSummary() end,
                                 order = 3,
-                                width = "default",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", self.db.profile.raid.pullTimer)
-                                end,
+                                width = "full",
                             },
-                            launch_pull1 = {
-                                type = "execute",
-                                name = L["StartPull20"],
+                            space = {
+                                type = "description",
+                                name = " ",
                                 order = 4,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 20)
-                                end,
+                                width = "full",
                             },
-                            launch_pull2 = {
+                            manage = {
                                 type = "execute",
-                                name = L["StartPull30"],
+                                name = L["ManageAssistants"],
                                 order = 5,
-                                width = "half",
                                 func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 30)
-                                end,
-                            },
-                            launch_pull3 = {
-                                type = "execute",
-                                name = L["StartPull40"],
-                                order = 6,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 40)
-                                end,
-                            },
-                            launch_pull4 = {
-                                type = "execute",
-                                name = L["StartPull50"],
-                                order = 7,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 50)
-                                end,
-                            },
-                            launch_pull5 = {
-                                type = "execute",
-                                name = L["StartPull60"],
-                                order = 8,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 60)
-                                end,
-                            },
-                            launch_pull6 = {
-                                type = "execute",
-                                name = L["StartPull70"],
-                                order = 9,
-                                width = "half",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("pull", 70)
-                                end,
-                            },
-                            breakTimer = {
-                                type = "range",
-                                name = L["OP_Break"],
-                                desc = L["TT_Break"],
-                                order = 10,
-                                width = "default",
-                                min = 1,
-                                max = 30,
-                                step = 1,
-                                get = function() return self.db.profile.raid.breakTimer or 1 end,
-                                set = function(info, value)
-                                    self.db.profile.raid.breakTimer = value
-                                end,
-                            },
-                            launch_break = {
-                                type = "execute",
-                                name = L["Start"],
-                                order = 11,
-                                width = "default",
-                                func = function()
-                                    RaidPrep:SendPullOrBreak("break", self.db.profile.raid.breakTimer)
+                                    RaidPrep:ShowAssistantsWindow()
                                 end,
                             },
                         },
                     },
-                    row3 = {
+                },
+            },
+            tab_raidHistory = {
+                type = "group",
+                name = L["RaidHistory"],
+                order = 50,
+                args = {
+                    row1 = {
                         type = "group",
                         inline = true,
-                        name = L["RaidHistory"],
-                        order = 30,
+                        name = L["Configuration"],
+                        order = 10,
                         args = {
+                            historyAutoSave = {
+                                type = "toggle",
+                                name = L["OP_HistoryAutoSave"],
+                                desc = L["TT_HistoryAutoSave"],
+                                order = 1,
+                                width = "full",
+                                get = function() return RaidPrep.db.profile.historyAutoSave end,
+                                set = function(info, value) RaidPrep.db.profile.historyAutoSave = value end,
+                            },
+                            historyShowChat = {
+                                type = "toggle",
+                                name = L["OP_HistoryShowChat"],
+                                desc = L["TT_HistoryShowChat"],
+                                order = 2,
+                                width = "full",
+                                get = function() return RaidPrep.db.profile.historyShowChat end,
+                                set = function(info, value) RaidPrep.db.profile.historyShowChat = value end,
+                            },
+                            historyDiagnosticLog = {
+                                type = "toggle",
+                                name = L["OP_HistoryDiagnosticLog"],
+                                desc = L["TT_HistoryDiagnosticLog"],
+                                order = 3,
+                                width = "full",
+                                get = function() return RaidPrep.db.profile.historyDiagnosticLog end,
+                                set = function(info, value) RaidPrep.db.profile.historyDiagnosticLog = value end,
+                            },
+                            historyDiagnosticLogNote = {
+                                type = "description",
+                                name = "|cff808080" .. L["DescHistoryDiagnosticLog"] .. "|r",
+                                order = 4,
+                                width = "full",
+                            },
+                            historyReloadPrompt = {
+                                type = "select",
+                                name = L["OP_HistoryReloadPrompt"],
+                                desc = L["TT_HistoryReloadPrompt"],
+                                order = 5,
+                                values = {
+                                    never = L["ReloadPromptNever"],
+                                    important = L["ReloadPromptImportant"],
+                                    all = L["ReloadPromptAll"],
+                                },
+                                get = function() return RaidPrep.db.profile.historyReloadPrompt or "never" end,
+                                set = function(info, value) RaidPrep.db.profile.historyReloadPrompt = value end,
+                            },
                             historyLimit = {
                                 type = "range",
                                 name = L["HistoryLimit"],
@@ -285,30 +333,382 @@ function RaidPrep:GetMenu()
                                 min = 10,
                                 max = 200,
                                 step = 10,
-                                order = 1,
-                                get = function() 
-                                    return RaidPrep.db.profile.historyLimit or 100 
+                                order = 6,
+                                get = function()
+                                    return RaidPrep.db.profile.historyLimit or 100
                                 end,
                                 set = function(info, value)
                                     RaidPrep.db.profile.historyLimit = value
                                 end,
                             },
-                            view_raid_history = {
+                            clearSpace = {
+                                type = "description",
+                                name = " ",
+                                order = 7,
+                                width = "full",
+                            },
+                            clearHistory = {
                                 type = "execute",
-                                name = L["ViewRaidHistory"],
-                                order = 2,
+                                name = "|cffFF4040" .. L["OP_ClearHistory"] .. "|r",
+                                order = 8,
                                 func = function()
-                                    RaidPrep:ShowRaidHistoryFrame()
+                                    StaticPopup_Show("RAIDPREP_CLEAR_HISTORY")
                                 end,
                             },
                         },
+                    },
+                    -- Button below the panel, centered with two spaces (the panel is about 3.5 buttons wide)
+                    viewSpaceLeft = {
+                        type = "description",
+                        name = " ",
+                        order = 20,
+                        width = "default",
+                    },
+                    view_raid_history = {
+                        type = "execute",
+                        name = L["ViewRaidHistory"],
+                        order = 21,
+                        func = function()
+                            RaidPrep:ShowRaidHistoryFrame()
+                        end,
+                    },
+                },
+            },
+        },
+    }
+
+    -- Tools of the leader before a fight: ready check, pull countdown and break
+    local function pullButton(seconds, order)
+        return {
+            type = "execute",
+            name = L["StartPull" .. seconds],
+            order = order,
+            width = "half",
+            func = function()
+                RaidPrep:SendPullOrBreak("pull", seconds)
+            end,
+        }
+    end
+
+    args.raidStart = {
+        type = "group",
+        name = L["RaidStart"],
+        order = 12,
+        args = {
+            description = {
+                type = "description",
+                name = L["DescRaidStart"],
+                order = 1,
+                width = "full",
+            },
+            readyCheck = {
+                type = "group",
+                inline = true,
+                name = L["ReadyCheckPanel"],
+                order = 10,
+                args = {
+                    description = {
+                        type = "description",
+                        name = L["DescReadyCheck"],
+                        order = 1,
+                        width = "full",
+                    },
+                    ready_check = {
+                        type = "execute",
+                        name = "|cff00FF00" .. L["Ready"] .. "|r",
+                        order = 2,
+                        func = function()
+                            RaidPrep:OpenRaidFrameAndReadyCheck()
+                        end,
+                    },
+                    readyCheckWarning = {
+                        type = "toggle",
+                        name = L["OP_ReadyCheckWarning"],
+                        desc = L["TT_ReadyCheckWarning"],
+                        order = 3,
+                        width = "double",
+                        get = function() return self.db.profile.raid.readyCheckWarning end,
+                        set = function(info, value)
+                            self.db.profile.raid.readyCheckWarning = value
+                        end,
+                    },
+                },
+            },
+            pull = {
+                type = "group",
+                inline = true,
+                name = L["PullPanel"],
+                order = 20,
+                args = {
+                    description = {
+                        type = "description",
+                        name = L["DescPull"],
+                        order = 1,
+                        width = "full",
+                    },
+                    pullTimer = {
+                        type = "range",
+                        name = L["OP_Pull"],
+                        desc = L["TT_Pull"],
+                        order = 2,
+                        width = "default",
+                        min = 5,
+                        max = 120,
+                        step = 5,
+                        get = function() return self.db.profile.raid.pullTimer or 10 end,
+                        set = function(info, value)
+                            self.db.profile.raid.pullTimer = value
+                        end,
+                    },
+                    launch_pull = {
+                        type = "execute",
+                        name = L["Start"],
+                        order = 3,
+                        width = "default",
+                        func = function()
+                            RaidPrep:SendPullOrBreak("pull", self.db.profile.raid.pullTimer)
+                        end,
+                    },
+                    -- The quick buttons go in their own row
+                    quickPullSpace = {
+                        type = "description",
+                        name = "",
+                        order = 4,
+                        width = "full",
+                    },
+                    launch_pull1 = pullButton(20, 5),
+                    launch_pull2 = pullButton(30, 6),
+                    launch_pull3 = pullButton(40, 7),
+                    launch_pull4 = pullButton(50, 8),
+                    launch_pull5 = pullButton(60, 9),
+                    launch_pull6 = pullButton(70, 10),
+                },
+            },
+            breakTime = {
+                type = "group",
+                inline = true,
+                name = L["BreakPanel"],
+                order = 30,
+                args = {
+                    description = {
+                        type = "description",
+                        name = L["DescBreak"],
+                        order = 1,
+                        width = "full",
+                    },
+                    breakTimer = {
+                        type = "range",
+                        name = L["OP_Break"],
+                        desc = L["TT_Break"],
+                        order = 2,
+                        width = "default",
+                        min = 1,
+                        max = 30,
+                        step = 1,
+                        get = function() return self.db.profile.raid.breakTimer or 1 end,
+                        set = function(info, value)
+                            self.db.profile.raid.breakTimer = value
+                        end,
+                    },
+                    launch_break = {
+                        type = "execute",
+                        name = L["Start"],
+                        order = 3,
+                        width = "default",
+                        func = function()
+                            RaidPrep:SendPullOrBreak("break", self.db.profile.raid.breakTimer)
+                        end,
+                    },
+                },
+            },
+        },
+    }
+
+    -- Messages to spam by channel (guild, trade, LFG...): free messages, player search by class, and the aliases of the classes
+    args.channelMessages = {
+        type = "group",
+        name = L["ChannelMessages"],
+        order = 15,
+        childGroups = "tab",
+        args = {
+            tab_freeMessage = {
+                type = "group",
+                name = L["FreeMessage"],
+                order = 10,
+                args = {
+                    description = {
+                        type = "description",
+                        name = L["DescFreeMessage"],
+                        order = 1,
+                        width = "full",
+                    },
+                    message = {
+                        type = "input",
+                        name = "",
+                        desc = L["TT_FreeMessage"],
+                        order = 2,
+                        multiline = true,
+                        width = "full",
+                        get = function() return self.db.profile.freeMessage.message end,
+                        set = function(info, value)
+                            -- Big box to see all the text, but the message is only one line: the other lines are ignored
+                            local firstLine = string.match(value or "", "^[^\r\n]*") or ""
+                            self.db.profile.freeMessage.message = string.trim(firstLine)
+                        end,
+                    },
+                    charCount = {
+                        type = "description",
+                        name = function()
+                            local remainingCharacters = 255 - #(self.db.profile.freeMessage.message or "")
+                            if remainingCharacters >= 0 then
+                                return L["CharacteresRemaining"] .. remainingCharacters
+                            else
+                                return L["ExceededCharacterLimit"] .. math.abs(remainingCharacters) .. L["Characters"]
+                            end
+                        end,
+                        fontSize = "small",
+                        order = 3,
+                        width = "double",
+                    },
+                    copyMessage = {
+                        type = "execute",
+                        name = L["OP_CopyMessage"],
+                        desc = L["TT_CopyMessage"],
+                        order = 4,
+                        width = "normal",
+                        func = function()
+                            Utils.CopyToClipboard(self.db.profile.freeMessage.message or "")
+                        end,
+                    },
+                    space1 = {
+                        type = "description",
+                        name = " ",
+                        order = 5,
+                        width = "full",
+                    },
+                    row1 = {
+                        type = "group",
+                        inline = true,
+                        name = L["AnnounceMessage"],
+                        order = 6,
+                        args = RaidPrep:BuildAnnounceMessage("freeMessage"),
+                    },
+                },
+            },
+            tab_search = {
+                type = "group",
+                name = L["Tab3Option1"],
+                order = 20,
+                args = RaidPrep:BuildTabPlayersToSearch()
+            },
+            tab_classAliases = {
+                type = "group",
+                name = L["Tab4Option1"],
+                order = 30,
+                args = RaidPrep:BuildTabClassAliases()
+            },
+        },
+    }
+
+    args.general = {
+        type = "group",
+        name = L["Option2"],
+        order = 20,
+        childGroups = "tab",
+        args = {
+            tab_msgSingleline = {
+                type = "group",
+                name = L["Tab1Option2"],
+                order = 10,
+                args = {
+                    guildName = {
+                        type = "input",
+                        name = L["OP_GuildName"],
+                        desc = L["TT_GuildName"],
+                        order = 1,
+                        width = "double",
+                        get = function() return self.db.profile.guildName end,
+                        set = function(info, value) self.db.profile.guildName = value end,
+                    },
+                    separator = {
+                        type = "description",
+                        name = " ",
+                        order = 2,
+                        width = "full",
+                    },
+                    headerMsgSingleLine = {
+                        type = "header",
+                        name = L["Tab1Option2"],
+                        order = 3,
+                    },
+                    descMsgSingleLine = {
+                        type = "description",
+                        name = L["DescMsgSingleLine"],
+                        order = 4,
+                        width = "full",
+                    },
+                },
+            },
+            tab_msgMultiline = {
+                type = "group",
+                name = L["Tab2Option2"],
+                order = 20,
+                args = {
+                    descMsgMultiLine = {
+                        type = "description",
+                        name = L["DescMsgMultiLine"],
+                        order = 1,
+                        width = "full",
+                    },
+                    msgMultiLine = {
+                        type = "input",
+                        name = "",
+                        desc = L["TT_AddMessage"],
+                        order = 2,
+                        multiline = true,
+                        width = "full",
+                        get = function() return self.db.profile.messages.multiline end,
+                        set = function(info, value) self.db.profile.messages.multiline = value end,
+                    },
+                    expand_msgMultiLine = {
+                        type = "execute",
+                        name = L["Expand"],
+                        -- Without tooltip: it would stay over the expanded editor
+                        descStyle = "inline",
+                        order = 4,
+                        width = "default",
+                        func = function()
+                            RaidPrep:ShowExpandedEditor(
+                                L["Tab2Option2"],
+                                self.db.profile.messages.multiline,
+                                function(text)
+                                    self.db.profile.messages.multiline = text
+                                    RaidPrep:RefreshDialogIfOpen()
+                                end
+                            )
+                        end,
+                    },
+                    launch_msgMultiLine = {
+                        type = "execute",
+                        name = L["Launch"],
+                        order = 5,
+                        width = "default",
+                        func = function()
+                            RaidPrep:SendMsgMultiLine(self.db.profile.messages.multiline)
+                        end,
+                    },
+                    separator = {
+                        type = "description",
+                        name = " ",
+                        order = 6,
+                        width = "full",
                     },
                 },
             },
             tab_announcements = {
                 type = "group",
                 name = L["Tab2Option1"],
-                order = 20,
+                order = 30,
                 args = {
                     row1 = {
                         type = "group",
@@ -516,104 +916,6 @@ function RaidPrep:GetMenu()
                     },
                 },
             },
-            tab_search = {
-                type = "group",
-                name = L["Tab3Option1"],
-                order = 30,
-                args = RaidPrep:BuildTabPlayersToSearch()
-            },
-            tab_classAliases = {
-                type = "group",
-                name = L["Tab4Option1"],
-                order = 40,
-                args = RaidPrep:BuildTabClassAliases()
-            },
-        },
-    }
-
-    args.general = {
-        type = "group",
-        name = L["Option2"],
-        order = 20,
-        childGroups = "tab",
-        args = {
-            tab_msgSingleline = {
-                type = "group",
-                name = L["Tab1Option2"],
-                order = 10,
-                args = {
-                    guildName = {
-                        type = "input",
-                        name = L["OP_GuildName"],
-                        desc = L["TT_GuildName"],
-                        order = 1,
-                        width = "double",
-                        get = function() return self.db.profile.guildName end,
-                        set = function(info, value) self.db.profile.guildName = value end,
-                    },
-                    separator = {
-                        type = "description",
-                        name = " ",
-                        order = 2,
-                        width = "full",
-                    },
-                    headerMsgSingleLine = {
-                        type = "header",
-                        name = L["Tab1Option2"],
-                        order = 3,
-                    },
-                    descMsgSingleLine = {
-                        type = "description",
-                        name = L["DescMsgSingleLine"],
-                        order = 4,
-                        width = "full",
-                    },
-                },
-            },
-            tab_msgMultiline = {
-                type = "group",
-                name = L["Tab2Option2"],
-                order = 20,
-                args = {
-                    descMsgMultiLine = {
-                        type = "description",
-                        name = L["DescMsgMultiLine"],
-                        order = 1,
-                        width = "full",
-                    },
-                    msgMultiLine = {
-                        type = "input",
-                        name = "",
-                        desc = L["TT_AddMessage"],
-                        order = 2,
-                        multiline = true,
-                        width = "full",
-                        get = function() return self.db.profile.messages.multiline end,
-                        set = function(info, value) self.db.profile.messages.multiline = value end,
-                    },
-                    bottonSpace = {
-                        type = "description",
-                        name = " ",
-                        order = 3,
-                        width = "default",
-                    },
-                    launch_msgMultiLine = {
-                        type = "execute",
-                        name = L["Launch"],
-                        order = 4,
-                        width = "default",
-                        func = function()
-                            RaidPrep:SendMsgMultiLine(self.db.profile.messages.multiline)
-                        end,
-                    },
-                    separator = {
-                        type = "description",
-                        name = " ",
-                        order = 5,
-                        width = "full",
-                    },
-                },
-            },
         },
     }
 
@@ -623,11 +925,37 @@ function RaidPrep:GetMenu()
         args.general.args.tab_msgSingleline.args[key] = value
     end
 
-    -- Raid rules are added
-    local raidRulesArgs = self:BuildRaidRulesArgs(30)
+    -- Raid rules are added in their own node of the tree
+    args.raidRules = {
+        type = "group",
+        name = L["RaidRules"],
+        order = 30,
+        args = {
+            description = {
+                type = "description",
+                name = L["DescRaidRules"],
+                order = 1,
+                width = "full",
+            },
+        },
+    }
+    local raidRulesArgs = self:BuildRaidRulesArgs(10)
     for key, value in pairs(raidRulesArgs) do
-        args[key] = value
+        args.raidRules.args[key] = value
     end
+
+    -- The buttons have no tooltip (AceConfigDialog does not show it with descStyle "inline", and a button does not draw the description)
+    local function removeButtonTooltips(options)
+        for _, option in pairs(options) do
+            if option.type == "execute" then
+                option.desc = nil
+                option.descStyle = "inline"
+            elseif option.type == "group" and option.args then
+                removeButtonTooltips(option.args)
+            end
+        end
+    end
+    removeButtonTooltips(args)
 
     return args
 end
@@ -740,6 +1068,13 @@ end
 -- Function that listens to the system message event to detect when the raid difficulty is changed in the game,
 -- either by the add-on itself or by any other method, and updates the raid difficulty in the add-on accordingly, validating that the player is in a raid
 -- and that the instance selected in the add-on corresponds to the instance of the raid they are in.
+-- Function that runs with each system message of the chat: changes of the raid difficulty and messages of the ready check
+function RaidPrep:OnSystemMessage(event, message)
+    if self:OnAssistantValidationMessage(message) then return end
+    self:OnReadyCheckSystemMessage(message)
+    self:UpdateRaidDifficulty(event, message)
+end
+
 function RaidPrep:UpdateRaidDifficulty(event, ...)
     if event == "CHAT_MSG_SYSTEM" then
         local systemMessage = ...
@@ -805,6 +1140,90 @@ function RaidPrep:ChangeLoot()
     else
         Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeader"])
     end
+end
+
+-- Seconds after a boss kill during which the change to group loot waits for the master looter to loot the boss
+local LOOT_AFTER_KILL_TIMEOUT = 600
+
+-- Function that changes the loot type of the raid automatically (boss fights). Only the raid leader can do it.
+-- Returns true if the loot type was changed
+function RaidPrep:SetAutomaticLoot(lootType)
+    local isInRaid, memberType = self:HasRaidSendPermission()
+    if not isInRaid or memberType ~= "LEADER" then return false end
+    if GetLootMethod() == lootType then return false end
+
+    if lootType == "master" then
+        SetLootMethod(lootType, UnitName("player"))
+    else
+        SetLootMethod(lootType)
+    end
+    Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["LootChangedTo"] .. Utils.GetLootType()[lootType])
+    return true
+end
+
+-- Function that runs when a fight against a boss of the add-on starts: changes the loot type to the one configured
+function RaidPrep:OnBossEngagedLoot()
+    local lootType = self.db.profile.raid.bossLoot
+    if not lootType or lootType == "none" then return end
+    self:SetAutomaticLoot(lootType)
+end
+
+-- Function that runs when a boss is killed: if the change to group loot is enabled, it waits for the master looter to loot it
+function RaidPrep:OnBossKilledLoot()
+    if not self.db.profile.raid.groupLootAfterBoss then return end
+    self.pendingGroupLoot = GetTime() + LOOT_AFTER_KILL_TIMEOUT
+end
+
+-- Function that checks if the player is the master looter of the raid
+local function isPlayerMasterLooter()
+    local method, partyMaster, raidMaster = GetLootMethod()
+    if method ~= "master" then return false end
+    if partyMaster == 0 then return true end
+    return raidMaster ~= nil and UnitIsUnit("raid" .. raidMaster, "player")
+end
+
+-- Function that runs when the player opens a loot window: it is the loot of the boss if it has items of the quality of the
+-- loot threshold or better (the trash rarely drops them). It works with the corpse of the boss and with the chests
+function RaidPrep:LOOT_OPENED()
+    self.bossLootSlots = nil
+    if not self.pendingGroupLoot or GetTime() > self.pendingGroupLoot then
+        self.pendingGroupLoot = nil
+        return
+    end
+    if not isPlayerMasterLooter() then return end
+
+    local threshold = GetLootThreshold() or 2
+    local slots = {}
+    for slot = 1, GetNumLootItems() do
+        local _, _, _, quality = GetLootSlotInfo(slot)
+        if quality and quality >= threshold then
+            slots[slot] = true
+        end
+    end
+    if next(slots) then
+        self.bossLootSlots = slots
+    end
+end
+
+-- Function that runs when an item of the loot window is taken or given to a player
+function RaidPrep:LOOT_SLOT_CLEARED(_, slot)
+    if self.bossLootSlots then
+        self.bossLootSlots[slot] = nil
+    end
+end
+
+-- Function that runs when the player closes a loot window: when every item of the boss has been given, the loot type is
+-- changed to group. If some item is left, it keeps waiting until the loot of the boss is opened and finished again
+function RaidPrep:LOOT_CLOSED()
+    local slots = self.bossLootSlots
+    if not slots then return end
+    self.bossLootSlots = nil
+    if next(slots) then
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["BossLootNotFinished"])
+        return
+    end
+    self.pendingGroupLoot = nil
+    self:SetAutomaticLoot("group")
 end
 
 -- Function that updates the loot type in the add-on if it is changed in the game
@@ -888,11 +1307,196 @@ function  RaidPrep:OpenRaidFrameAndReadyCheck()
             end
         end
         self:ScheduleTimer(function()
+            -- Only the ready checks started with the button are announced
+            self:StartReadyCheckTracking()
             DoReadyCheck()
         end, 0.3)
     else
         Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["NotRaidLeaderOrOfficer"])
     end
+end
+
+-- Seconds that the game gives to answer the ready check, and margin to wait for the end before announcing anyway
+local READY_CHECK_DURATION = 30
+local READY_CHECK_MARGIN = 3
+
+-- Function that completes the answers with the state of the ready check that the game keeps for each member
+local function updateAnswersFromGame(answers)
+    if not GetReadyCheckStatus then return end
+    for i = 1, GetNumRaidMembers() do
+        local unit = "raid" .. i
+        local name = UnitName(unit)
+        local status = GetReadyCheckStatus(unit)
+        if name and answers[name] == "waiting" and (status == "ready" or status == "notready") then
+            answers[name] = status
+        end
+    end
+end
+
+-- Function that prepares the answers of a ready check started with the button: every online member of the raid is waiting
+-- for an answer, except the player (who starts it and is ready). It is not done in READY_CHECK, because some servers do not
+-- send that event to the one who starts the ready check. If the end of the ready check does not arrive, a timer announces it.
+function RaidPrep:StartReadyCheckTracking()
+    self:CancelReadyCheckTracking()
+
+    local playerName = UnitName("player")
+    local answers = {}
+    for i = 1, GetNumRaidMembers() do
+        local name, _, _, _, _, _, _, online = GetRaidRosterInfo(i)
+        if name and online and name ~= playerName then
+            answers[name] = "waiting"
+        end
+    end
+
+    local check = { answers = answers }
+    self.readyCheck = check
+    check.timer = self:ScheduleTimer(function()
+        RaidPrep:FinishReadyCheck()
+    end, READY_CHECK_DURATION + READY_CHECK_MARGIN)
+    -- The answers are also read from the game every second, in case the server does not send them as events.
+    -- When nobody is waiting, the ready check has ended
+    check.poll = self:ScheduleRepeatingTimer(function()
+        updateAnswersFromGame(check.answers)
+        for _, answer in pairs(check.answers) do
+            if answer == "waiting" then return end
+        end
+        RaidPrep:FinishReadyCheck()
+    end, 1)
+end
+
+-- Function that reads the messages of the ready check that the game writes in the chat: who is not ready, who is away,
+-- and the end of the ready check (it arrives as soon as everyone answers, without waiting for the time of the ready check)
+function RaidPrep:OnReadyCheckSystemMessage(message)
+    local check = self.readyCheck
+    if not check or type(message) ~= "string" then return end
+
+    local name = Utils.MatchGlobalString(message, RAID_MEMBER_NOT_READY)
+    if name and check.answers[name] then
+        check.answers[name] = "notready"
+        return
+    end
+
+    local names = Utils.MatchGlobalString(message, RAID_MEMBERS_AFK)
+    if names then
+        for awayName in names:gmatch("[^,%s]+") do
+            if check.answers[awayName] then
+                check.answers[awayName] = "waiting"
+            end
+        end
+        return
+    end
+
+    if message == READY_CHECK_FINISHED or message == READY_CHECK_ALL_READY then
+        self:FinishReadyCheck()
+    end
+end
+
+-- Function that discards the ready check being tracked
+function RaidPrep:CancelReadyCheckTracking()
+    local check = self.readyCheck
+    if check then
+        if check.timer then
+            self:CancelTimer(check.timer, true)
+        end
+        if check.poll then
+            self:CancelTimer(check.poll, true)
+        end
+    end
+    self.readyCheck = nil
+end
+
+-- Function that runs when a ready check starts. The time of the ready check is taken to wait for its end; a ready check
+-- started by someone else discards the one being tracked
+function RaidPrep:READY_CHECK(_, initiator, duration)
+    local check = self.readyCheck
+    if not check then return end
+
+    if initiator and initiator ~= UnitName("player") then
+        self:CancelReadyCheckTracking()
+        return
+    end
+
+    duration = tonumber(duration)
+    if duration and duration > 0 then
+        if check.timer then
+            self:CancelTimer(check.timer, true)
+        end
+        check.timer = self:ScheduleTimer(function()
+            RaidPrep:FinishReadyCheck()
+        end, duration + READY_CHECK_MARGIN)
+    end
+end
+
+-- Function that returns the name of the member that answers the ready check: it may come as a unit ID, as the raid index or as the name
+local function getReadyCheckName(unit)
+    if type(unit) == "number" then
+        unit = "raid" .. unit
+    end
+    if type(unit) ~= "string" then return nil end
+    return UnitName(unit) or unit
+end
+
+-- Function that runs when a member answers the ready check
+function RaidPrep:READY_CHECK_CONFIRM(_, unit, isReady)
+    local check = self.readyCheck
+    if not check then return end
+    local name = getReadyCheckName(unit)
+    if name and check.answers[name] then
+        check.answers[name] = (isReady == 1 or isReady == true) and "ready" or "notready"
+    end
+end
+
+-- Function that sends a list of names by raid warning, in several messages if it does not fit in one (255 characters).
+-- The text is in singular when there is only one name
+local function sendNamesWarning(names, singularFormat, pluralFormat)
+    local format = #names == 1 and singularFormat or pluralFormat
+    local suffixLength = string.len(string.gsub(format, "%%s", ""))
+    local line = nil
+    for _, name in ipairs(names) do
+        local candidate = line and (line .. ", " .. name) or name
+        if line and string.len(candidate) + suffixLength > 255 then
+            SendChatMessage(string.format(format, line), "RAID_WARNING")
+            candidate = name
+        end
+        line = candidate
+    end
+    if line then
+        SendChatMessage(string.format(format, line), "RAID_WARNING")
+    end
+end
+
+-- Function that runs when the ready check ends
+function RaidPrep:READY_CHECK_FINISHED()
+    self:FinishReadyCheck()
+end
+
+-- Function that ends the ready check being tracked: announces by raid warning who did not answer and who answered not ready
+function RaidPrep:FinishReadyCheck()
+    local check = self.readyCheck
+    if not check then return end
+    self:CancelReadyCheckTracking()
+    if not self.db.profile.raid.readyCheckWarning then return end
+
+    updateAnswersFromGame(check.answers)
+
+    local waiting, notReady = {}, {}
+    for name, answer in pairs(check.answers) do
+        if answer == "waiting" then
+            tinsert(waiting, name)
+        elseif answer == "notready" then
+            tinsert(notReady, name)
+        end
+    end
+    table.sort(waiting)
+    table.sort(notReady)
+
+    if #waiting == 0 and #notReady == 0 then
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["ReadyCheckAllReady"])
+        return
+    end
+
+    sendNamesWarning(waiting, L["ReadyCheckWaitingOne"], L["ReadyCheckWaiting"])
+    sendNamesWarning(notReady, L["ReadyCheckNotReadyOne"], L["ReadyCheckNotReady"])
 end
 
 -- Function that sends to band chat the buffs paladins should cast
@@ -1368,9 +1972,9 @@ function RaidPrep:BuildTabPlayersToSearch()
     args["row2"] = {
         type = "group",
         inline = true,
-        name = "Anunciar Mensaje",
+        name = L["AnnounceMessage"],
         order = order,
-        args = RaidPrep:BuildAnnounceMessage()
+        args = RaidPrep:BuildAnnounceMessage("search")
     }
     order = order + 1
 
@@ -1510,10 +2114,45 @@ function RaidPrep:BuildComposeMessage()
     return args
 end
 
--- Function that builds the announce message section
-function RaidPrep:BuildAnnounceMessage()
+-- State of the automatic announcements, by kind: "search" (player search) or "freeMessage" (free message).
+-- Each kind has its own settings in the profile (channels, interval, duration, message) and its own timer.
+RaidPrep.announcements = RaidPrep.announcements or {}
+RaidPrep.startAnnouncementOptions = RaidPrep.startAnnouncementOptions or {}
+
+local function getAnnouncement(kind)
+    RaidPrep.announcements[kind] = RaidPrep.announcements[kind] or {}
+    return RaidPrep.announcements[kind]
+end
+
+-- Function that checks if an automatic announcement is in progress
+function RaidPrep:IsAnnouncementRunning(kind)
+    return getAnnouncement(kind).timer ~= nil
+end
+
+-- Function that returns the message to send of an announcement: only its first line, with a maximum of 255 characters
+-- (the limit of the chat). Returns nil if the message is empty.
+function RaidPrep:GetAnnouncementMessage(kind)
+    local settings = self.db.profile[kind] or {}
+    local message = string.trim(string.match(settings.message or "", "^[^\r\n]*") or "")
+    if message == "" then
+        return nil
+    end
+    if #message > 255 then
+        message = message:sub(1, 255)
+    end
+    return message
+end
+
+-- Function that builds the announce message section (channels, interval, duration and start button) of an announcement kind
+function RaidPrep:BuildAnnounceMessage(kind)
     local args = {}
     local order = 1
+
+    local function settings()
+        local s = self.db.profile[kind]
+        s.channels = s.channels or {}
+        return s
+    end
 
     args["row1"] = {
         type = "group",
@@ -1535,10 +2174,10 @@ function RaidPrep:BuildAnnounceMessage()
             desc = L["TT_Channels"] .. channelName,
             order = order,
             get = function(info)
-                return self.db.profile.search.channels[tostring(channelID)] 
+                return settings().channels[tostring(channelID)]
             end,
             set = function(info, value)
-                self.db.profile.search.channels[tostring(channelID)] = value 
+                settings().channels[tostring(channelID)] = value
             end,
         }
 
@@ -1550,11 +2189,11 @@ function RaidPrep:BuildAnnounceMessage()
         name = L["OP_GuildChannel"],
         desc = L["TT_GuildChannel"],
         order = order,
-        get = function(info) 
-            return self.db.profile.search.channels["guild"] 
+        get = function(info)
+            return settings().channels["guild"]
         end,
-        set = function(info, value) 
-            self.db.profile.search.channels["guild"] = value 
+        set = function(info, value)
+            settings().channels["guild"] = value
         end,
     }
     order = order + 1
@@ -1564,11 +2203,11 @@ function RaidPrep:BuildAnnounceMessage()
         name = L["OP_YellChannel"],
         desc = L["TT_YellChannel"],
         order = order,
-        get = function(info) 
-            return self.db.profile.search.channels["yell"] 
+        get = function(info)
+            return settings().channels["yell"]
         end,
-        set = function(info, value) 
-            self.db.profile.search.channels["yell"] = value 
+        set = function(info, value)
+            settings().channels["yell"] = value
         end,
     }
     order = order + 1
@@ -1582,9 +2221,9 @@ function RaidPrep:BuildAnnounceMessage()
         min = 10,
         max = 120,
         step = 10,
-        get = function() return self.db.profile.search.interval or 30 end,
+        get = function() return settings().interval or 30 end,
         set = function(info, value)
-            self.db.profile.search.interval = value
+            settings().interval = value
         end,
     }
     order = order + 1
@@ -1598,9 +2237,9 @@ function RaidPrep:BuildAnnounceMessage()
         min = 1,
         max = 10,
         step = 1,
-        get = function() return self.db.profile.search.duration or 1 end,
+        get = function() return settings().duration or 1 end,
         set = function(info, value)
-            self.db.profile.search.duration = value
+            settings().duration = value
         end,
     }
     order = order + 1
@@ -1608,45 +2247,50 @@ function RaidPrep:BuildAnnounceMessage()
     args["startAnnouncement"] = {
         type = "execute",
         name = function()
-            if self.automaticAnnouncementTimer then
-                return L["Stop"]
+            local announcement = getAnnouncement(kind)
+            if announcement.timer then
+                local remaining = math.max(0, math.ceil((announcement.endTime or GetTime()) - GetTime()))
+                return string.format("|cffFF4040%s (%d:%02d)|r", L["Stop"], math.floor(remaining / 60), remaining % 60)
             else
-                return L["Start"]
-            end
-        end,
-        desc = function()
-            if self.automaticAnnouncementTimer then
-                return L["TT_Stop"]
-            else
-                return L["TT_Start"]
+                return "|cff40FF40" .. L["Start"] .. "|r"
             end
         end,
         order = order,
         width = "default",
         func = function()
-            if self.automaticAnnouncementTimer then
-                RaidPrep:StopAutomaticAnnouncements()
+            if RaidPrep:IsAnnouncementRunning(kind) then
+                RaidPrep:StopAutomaticAnnouncements(kind)
             else
-                RaidPrep:StartAutomaticAnnouncements()
+                RaidPrep:StartAutomaticAnnouncements(kind)
             end
         end,
     }
+    -- Kept to update only the text of this button with the countdown
+    RaidPrep.startAnnouncementOptions[kind] = args["startAnnouncement"]
     order = order + 1
 
     return args
 end
 
--- Function that starts the automatic announcements, sends the message to the selected channels every X seconds for Y minutes
-function RaidPrep:StartAutomaticAnnouncements()
-    if not self.db or not self.db.profile or not self.db.profile.search then return end
+-- Function that starts the automatic announcements of a kind, sends the message to the selected channels every X seconds for Y minutes
+function RaidPrep:StartAutomaticAnnouncements(kind)
+    kind = kind or "search"
+    local settings = self.db and self.db.profile and self.db.profile[kind]
+    if not settings then return end
 
-    if self.automaticAnnouncementTimer then
+    local announcement = getAnnouncement(kind)
+    if announcement.timer then
         Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementAlreadyInProgress"])
         return
     end
 
-    local interval = self.db.profile.search.interval or 30
-    local duration = self.db.profile.search.duration or 1
+    if not self:GetAnnouncementMessage(kind) then
+        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementEmpty"])
+        return
+    end
+
+    local interval = settings.interval or 30
+    local duration = settings.duration or 1
 
     local totalTime = duration * 60
     local elapsedTime = 0
@@ -1654,8 +2298,9 @@ function RaidPrep:StartAutomaticAnnouncements()
     Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementStarted"])
 
     local function sendAnnouncement()
-        local message = self.db.profile.search.message or ""
-        for channel, enabled in pairs(self.db.profile.search.channels) do
+        local message = self:GetAnnouncementMessage(kind)
+        if not message then return end
+        for channel, enabled in pairs(settings.channels or {}) do
             if enabled then
                 if channel == "guild" then
                     SendChatMessage(message, "GUILD")
@@ -1674,11 +2319,12 @@ function RaidPrep:StartAutomaticAnnouncements()
     sendAnnouncement()
     elapsedTime = elapsedTime + interval
 
-    self.automaticAnnouncementTimer = self:ScheduleRepeatingTimer(function()
+    announcement.timer = self:ScheduleRepeatingTimer(function()
         if elapsedTime >= totalTime then
             Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementFinished"])
-            self:CancelTimer(self.automaticAnnouncementTimer)
-            self.automaticAnnouncementTimer = nil
+            self:CancelTimer(announcement.timer)
+            announcement.timer = nil
+            self:StopAnnouncementCountdown(kind)
             RaidPrep:RefreshDialogIfOpen()
             return
         end
@@ -1687,14 +2333,33 @@ function RaidPrep:StartAutomaticAnnouncements()
         elapsedTime = elapsedTime + interval
     end, interval)
 
+    -- The announcements end on the first tick that reaches the total time
+    announcement.endTime = GetTime() + math.ceil(totalTime / interval) * interval
+    announcement.countdown = self:ScheduleRepeatingTimer(function()
+        RaidPrep:UpdateOptionWidgetText(RaidPrep.startAnnouncementOptions[kind])
+    end, 1)
+
     RaidPrep:RefreshDialogIfOpen()
 end
 
--- Function that stops the automatic announcements
-function RaidPrep:StopAutomaticAnnouncements()
-    if self.automaticAnnouncementTimer then
-        self:CancelTimer(self.automaticAnnouncementTimer)
-        self.automaticAnnouncementTimer = nil
+-- Function that stops the countdown shown in the button of the automatic announcements of a kind
+function RaidPrep:StopAnnouncementCountdown(kind)
+    local announcement = getAnnouncement(kind or "search")
+    if announcement.countdown then
+        self:CancelTimer(announcement.countdown, true)
+        announcement.countdown = nil
+    end
+    announcement.endTime = nil
+end
+
+-- Function that stops the automatic announcements of a kind
+function RaidPrep:StopAutomaticAnnouncements(kind)
+    kind = kind or "search"
+    local announcement = getAnnouncement(kind)
+    if announcement.timer then
+        self:CancelTimer(announcement.timer)
+        announcement.timer = nil
+        self:StopAnnouncementCountdown(kind)
         Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. L["AnnouncementStopped"])
         RaidPrep:RefreshDialogIfOpen()
     end
@@ -1703,7 +2368,7 @@ end
 -- Function that listens to channel notices to update the channels list in case of changes
 function RaidPrep:OnChannelNotice(event, msg, channelName)
     self:RegisterOptions()
-    RaidPrep:RefreshDialogWithDelay("raidControl", "tab_search")
+    RaidPrep:RefreshDialogIfOpen()
 end
 
 -- Function that updates the message to search for players
@@ -2189,10 +2854,28 @@ function RaidPrep:BuildRaidRulesArgs(baseOrder)
                                     self.db.profile.rules[instanceKey][levelKey] = value
                                 end,
                             },
+                            expand_rules = {
+                                type = "execute",
+                                name = L["Expand"],
+                                -- Without tooltip: it would stay over the expanded editor
+                                descStyle = "inline",
+                                order = 3,
+                                width = "default",
+                                func = function()
+                                    RaidPrep:ShowExpandedEditor(
+                                        L["RulesFor"] .. instanceData.label .. " " .. tabValue,
+                                        self.db.profile.rules[instanceKey][levelKey],
+                                        function(text)
+                                            self.db.profile.rules[instanceKey][levelKey] = text
+                                            RaidPrep:RefreshDialogIfOpen()
+                                        end
+                                    )
+                                end,
+                            },
                             launch_rules = {
                                 type = "execute",
                                 name = L["LaunchRules"],
-                                order = 3,
+                                order = 4,
                                 width = "default",
                                 func = function()
                                     RaidPrep:SendMsgRules(self.db.profile.rules[instanceKey][levelKey])

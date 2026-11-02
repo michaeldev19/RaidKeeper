@@ -6,7 +6,7 @@
 ## SavedVariables: RaidPrep_DB
 ## DefaultState: enabled
 ## Author: Shinji
-## Version: 1.1
+## Version: 2.0
 ## OptionalDeps: Ace3, LibBossIDs-1.0
 ## X-Credits: La Liga de los Chux, guild of UltimoWow
 ## X-Category: Management
@@ -21,3 +21,4 @@ utils.lua
 core.lua
 options.lua
 history.lua
+assistants.lua

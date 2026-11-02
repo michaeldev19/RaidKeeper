@@ -287,11 +287,16 @@ local creature_to_boss = {
 	[36969] = 37540, -- Skybreaker Rifleman > The Skybreaker
 	[36978] = 37540, -- Skybreaker Mortar Soldier > The Skybreaker
 	[37116] = 37540, -- Skybreaker Sorcerer > The Skybreaker
+	[36957] = 37215, -- Kor'kron Reaver > Orgrim's Hammer
+	[36939] = 37215, -- High Overlord Saurfang (Gunship) > Orgrim's Hammer
+	[36950] = 37540, -- Skybreaker Marine > The Skybreaker
+	[36948] = 37540, -- Muradin Bronzebeard (Gunship) > The Skybreaker
 	[36791] = 36789, -- Blazing Skeleton > Valithria Dreamwalker
 	[37868] = 36789, -- Risen Archmage > Valithria Dreamwalker
 	[37886] = 36789, -- Gluttonous Abomination > Valithria Dreamwalker
 	[37934] = 36789, -- Blistering Zombie > Valithria Dreamwalker
 	[37985] = 36789, -- Dream Cloud > Valithria Dreamwalker
+	[37863] = 36789, -- Suppresser > Valithria Dreamwalker
 	-- [[ Naxxramas ]]
 	[15930] = 15928, -- Feugen > Thaddius
 	[15929] = 15928, -- Stalagg > Thaddius
@@ -310,6 +315,11 @@ local creature_to_boss = {
 	[33432] = 33350, -- Leviathan Mk II > Mimiron
 	[33651] = 33350, -- VX-001 > Mimiron
 	[33670] = 33350, -- Aerial Command Unit > Mimiron
+}
+
+-- Other forms of the same boss (not adds: their death is the death of the boss). Each realm only sees its own form in the combat log
+local boss_forms = {
+	[40142] = 39863, -- Halion (Twilight Realm) > Halion
 }
 
 -- Function that returns the list of instances with their values and labels
@@ -739,7 +749,7 @@ function Utils.GetBossByID(id)
         return false, nil, nil
     end
 
-    local mobID = creature_to_boss[id] or id
+    local mobID = creature_to_boss[id] or boss_forms[id] or id
 
     for _, instanceBosses in pairs(bossess) do
         local bossName = instanceBosses[mobID]
@@ -749,4 +759,40 @@ function Utils.GetBossByID(id)
     end
 
     return false, nil, nil
+end
+
+-- Function that returns the key of the instance where a boss (or one of its adds) is
+function Utils.GetBossInstanceKey(id)
+    if not id then return nil end
+    local mobID = creature_to_boss[id] or boss_forms[id] or id
+    for instanceKey, instanceBosses in pairs(bossess) do
+        if instanceBosses[mobID] then
+            return instanceKey
+        end
+    end
+    return nil
+end
+
+-- Function that checks if a mob ID is an add of a boss (its death does not mean the boss is dead)
+function Utils.IsBossAdd(id)
+    return id ~= nil and creature_to_boss[id] ~= nil
+end
+
+-- Function that checks if a message of the game matches one of its texts with %s (like "%s is not ready"),
+-- and returns the value of the first %s, or nil if it does not match
+local globalStringPatterns = {}
+function Utils.MatchGlobalString(message, globalString)
+    if type(message) ~= "string" or type(globalString) ~= "string" then return nil end
+    local pattern = globalStringPatterns[globalString]
+    if not pattern then
+        pattern = globalString:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+        pattern = "^" .. pattern:gsub("%%%%s", "(.+)") .. "$"
+        globalStringPatterns[globalString] = pattern
+    end
+    return message:match(pattern)
+end
+
+-- Function that returns the key that identifies the current character (Name-Realm)
+function Utils.GetCharacterKey()
+    return (UnitName("player") or "") .. "-" .. (GetRealmName() or "")
 end
