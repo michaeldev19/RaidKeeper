@@ -1,12 +1,12 @@
 ## Interface: 30300
-## Title: RaidPrep
+## Title: RaidKeeper
 ## Notes: |cffcaf7faRaid Raid and communication management assistant|r
 ## Notes-esES: |cffcaf7faRaid Asistente de gestión de banda y comunicación|r
 ## LoadOnDemand: 0
-## SavedVariables: RaidPrep_DB
+## SavedVariables: RaidKeeper_DB, RaidPrep_DB
 ## DefaultState: enabled
 ## Author: Shinji
-## Version: 2.0
+## Version: 2.1
 ## OptionalDeps: Ace3, LibBossIDs-1.0
 ## X-Credits: La Liga de los Chux, guild of UltimoWow
 ## X-Category: Management

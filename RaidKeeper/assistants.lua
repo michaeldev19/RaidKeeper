@@ -3,31 +3,31 @@ local AceLocale = LibStub and LibStub("AceLocale-3.0", true)
 local AceAddon = LibStub and LibStub("AceAddon-3.0", true)
 local AceGUI = LibStub and LibStub("AceGUI-3.0")
 
-local RaidPrep = nil
+local RaidKeeper = nil
 if AceAddon then
-    RaidPrep = AceAddon:GetAddon("RaidPrep", true)
+    RaidKeeper = AceAddon:GetAddon("RaidKeeper", true)
 end
 
-if not RaidPrep then
-    RaidPrep = _G["RaidPrep"]
+if not RaidKeeper then
+    RaidKeeper = _G["RaidKeeper"]
 end
 
-local L = AceLocale:GetLocale("RaidPrep")
+local L = AceLocale:GetLocale("RaidKeeper")
 
 -- Seconds before promoting again a player that was already promoted (the roster update of the promotion may arrive later)
 local PROMOTE_RETRY = 5
 -- Seconds to wait for the answer of the server when validating a name with the friend list
 local VALIDATION_TIMEOUT = 5
 
-RaidPrep.assistantsFrame = nil
-RaidPrep.pendingPromotions = {}
+RaidKeeper.assistantsFrame = nil
+RaidKeeper.pendingPromotions = {}
 
 -------------------------------------------------
 -- List of automatic assistants
 -------------------------------------------------
 
 -- Function that returns the settings of the automatic assistants
-function RaidPrep:GetAssistantsSettings()
+function RaidKeeper:GetAssistantsSettings()
     local settings = self.db.profile.assistants
     if not settings then
         settings = { autoPromote = true, names = {} }
@@ -38,7 +38,7 @@ function RaidPrep:GetAssistantsSettings()
 end
 
 -- Function that returns the names of the list, in alphabetical order
-function RaidPrep:GetAssistantNames()
+function RaidKeeper:GetAssistantNames()
     local names = {}
     for name in pairs(self:GetAssistantsSettings().names) do
         tinsert(names, name)
@@ -48,7 +48,7 @@ function RaidPrep:GetAssistantNames()
 end
 
 -- Function that returns the name of the list that matches the given one, without taking into account the case
-function RaidPrep:FindAssistant(name)
+function RaidKeeper:FindAssistant(name)
     if not name then return nil end
     local lowerName = string.lower(name)
     for listName in pairs(self:GetAssistantsSettings().names) do
@@ -60,7 +60,7 @@ function RaidPrep:FindAssistant(name)
 end
 
 -- Function that returns the summary of the list shown in the options panel
-function RaidPrep:GetAssistantsSummary()
+function RaidKeeper:GetAssistantsSummary()
     local names = self:GetAssistantNames()
     if #names == 0 then
         return "|cff808080" .. L["AssistantsEmpty"] .. "|r"
@@ -69,7 +69,7 @@ function RaidPrep:GetAssistantsSummary()
 end
 
 -- Function that adds a name already validated to the list
-function RaidPrep:AddAssistant(name)
+function RaidKeeper:AddAssistant(name)
     if self:FindAssistant(name) then
         self:SetAssistantsStatus(string.format(L["AssistantAlreadyInList"], name))
         return
@@ -82,7 +82,7 @@ function RaidPrep:AddAssistant(name)
 end
 
 -- Function that removes a name from the list
-function RaidPrep:RemoveAssistant(name)
+function RaidKeeper:RemoveAssistant(name)
     local listName = self:FindAssistant(name)
     if not listName then return end
     self:GetAssistantsSettings().names[listName] = nil
@@ -97,7 +97,7 @@ end
 
 -- Function that promotes to assistant the members of the raid that are in the list. Only the raid leader can do it.
 -- It runs with every change of the roster: a player joins the raid, the group is converted to a raid or the player becomes the leader.
-function RaidPrep:PromoteAutoAssistants()
+function RaidKeeper:PromoteAutoAssistants()
     if not self.db then return end
     local settings = self:GetAssistantsSettings()
     if not settings.autoPromote or not next(settings.names) then return end
@@ -170,7 +170,7 @@ end
 -- Function that validates a name and adds it to the list. The characters of the guild, the friends and the group are known.
 -- Any other name is validated like the friend list does: it is added as a friend, and the answer of the server says if it exists.
 -- Then it is removed from the friends again.
-function RaidPrep:ValidateAndAddAssistant(text)
+function RaidKeeper:ValidateAndAddAssistant(text)
     local name = formatName(text)
     if name == "" then return end
 
@@ -192,8 +192,8 @@ function RaidPrep:ValidateAndAddAssistant(text)
 
     self.assistantValidation = { name = name }
     self.assistantValidation.timer = self:ScheduleTimer(function()
-        RaidPrep:FinishAssistantValidation()
-        RaidPrep:SetAssistantsStatus("|cffFF4040" .. string.format(L["AssistantValidationTimeout"], name) .. "|r")
+        RaidKeeper:FinishAssistantValidation()
+        RaidKeeper:SetAssistantsStatus("|cffFF4040" .. string.format(L["AssistantValidationTimeout"], name) .. "|r")
     end, VALIDATION_TIMEOUT)
     self:SetAssistantsStatus(string.format(L["AssistantValidatingName"], name))
     self.hideFriendMessagesUntil = GetTime() + VALIDATION_TIMEOUT + 3
@@ -201,7 +201,7 @@ function RaidPrep:ValidateAndAddAssistant(text)
 end
 
 -- Function that ends the validation of a name
-function RaidPrep:FinishAssistantValidation()
+function RaidKeeper:FinishAssistantValidation()
     local validation = self.assistantValidation
     if validation and validation.timer then
         self:CancelTimer(validation.timer, true)
@@ -210,7 +210,7 @@ function RaidPrep:FinishAssistantValidation()
 end
 
 -- Function that reads the answer of the server to the friend added to validate a name. Returns true if the message belongs to the validation
-function RaidPrep:OnAssistantValidationMessage(message)
+function RaidKeeper:OnAssistantValidationMessage(message)
     local validation = self.assistantValidation
     if not validation or type(message) ~= "string" then return false end
 
@@ -260,7 +260,7 @@ end
 -- The messages of the friend list caused by the validation are not shown in the chat. The filter runs once per chat window,
 -- and maybe after the add-on has read the message, so it only checks the time of the validation.
 local function isValidationMessage(message)
-    if type(message) ~= "string" or GetTime() > (RaidPrep.hideFriendMessagesUntil or 0) then
+    if type(message) ~= "string" or GetTime() > (RaidKeeper.hideFriendMessagesUntil or 0) then
         return false
     end
     return message == ERR_FRIEND_NOT_FOUND
@@ -311,7 +311,7 @@ local function autocompleteName(editBox)
     local lowerText = string.lower(text)
     for _, name in ipairs(getSuggestionNames()) do
         if string.len(name) > string.len(text) and string.lower(string.sub(name, 1, string.len(text))) == lowerText
-            and not RaidPrep:FindAssistant(name) then
+            and not RaidKeeper:FindAssistant(name) then
             editBox:SetText(text .. string.sub(name, string.len(text) + 1))
             editBox:HighlightText(string.len(text), string.len(name))
             editBox:SetCursorPosition(string.len(text))
@@ -336,7 +336,7 @@ local function addAssistantRow(container, name)
     remove:SetText(L["Remove"])
     remove:SetRelativeWidth(0.28)
     remove:SetCallback("OnClick", function()
-        RaidPrep:RemoveAssistant(name)
+        RaidKeeper:RemoveAssistant(name)
     end)
     row:AddChild(remove)
 
@@ -344,16 +344,16 @@ local function addAssistantRow(container, name)
 end
 
 -- Function that writes a message in the status bar of the window
-function RaidPrep:SetAssistantsStatus(text)
+function RaidKeeper:SetAssistantsStatus(text)
     if self.assistantsFrame then
         self.assistantsFrame:SetStatusText(text or "")
     else
-        Utils.PrintMessage("|cff00ff00[RaidPrep]|r " .. (text or ""))
+        Utils.PrintMessage("|cff00ff00[RaidKeeper]|r " .. (text or ""))
     end
 end
 
 -- Function that redraws the list of the window, if it is open
-function RaidPrep:RefreshAssistantsWindow()
+function RaidKeeper:RefreshAssistantsWindow()
     local frame = self.assistantsFrame
     if not frame or not frame.listContainer then return end
 
@@ -376,7 +376,7 @@ function RaidPrep:RefreshAssistantsWindow()
 end
 
 -- Function that shows the window to manage the list of automatic assistants
-function RaidPrep:ShowAssistantsWindow()
+function RaidKeeper:ShowAssistantsWindow()
     if self.assistantsFrame then
         AceGUI:Release(self.assistantsFrame)
         self.assistantsFrame = nil
@@ -394,21 +394,21 @@ function RaidPrep:ShowAssistantsWindow()
     frame:SetHeight(480)
     frame:SetCallback("OnClose", function(widget)
         AceGUI:Release(widget)
-        RaidPrep.assistantsFrame = nil
+        RaidKeeper.assistantsFrame = nil
     end)
     self.assistantsFrame = frame
 
     -- Configure to close with ESC
-    _G["RaidPrepAssistantsFrame"] = frame.frame
+    _G["RaidKeeperAssistantsFrame"] = frame.frame
     local found = false
     for _, name in ipairs(UISpecialFrames) do
-        if name == "RaidPrepAssistantsFrame" then
+        if name == "RaidKeeperAssistantsFrame" then
             found = true
             break
         end
     end
     if not found then
-        tinsert(UISpecialFrames, "RaidPrepAssistantsFrame")
+        tinsert(UISpecialFrames, "RaidKeeperAssistantsFrame")
     end
 
     local description = AceGUI:Create("Label")
@@ -431,7 +431,7 @@ function RaidPrep:ShowAssistantsWindow()
     local function addFromInput()
         local text = input:GetText()
         input:SetText("")
-        RaidPrep:ValidateAndAddAssistant(text)
+        RaidKeeper:ValidateAndAddAssistant(text)
     end
     input:SetCallback("OnEnterPressed", addFromInput)
     add:SetCallback("OnClick", addFromInput)

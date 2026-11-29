@@ -1,5 +1,5 @@
 local AceLocale = LibStub and LibStub("AceLocale-3.0", true)
-local L = AceLocale:GetLocale("RaidPrep")
+local L = AceLocale:GetLocale("RaidKeeper")
 
 Utils = {}
 
@@ -497,6 +497,21 @@ function Utils.GetRoleClassList(role)
     }
 
     return MAP[role] or {}
+end
+
+-- Special tank options for the player search (they are NOT classes).
+-- Kept apart from GetRoleClassList so the class list used elsewhere is not affected.
+-- 'instance' is the instance key where the option is available.
+function Utils.GetSpecialTankList()
+    return {
+        { key = "twilight_tank", label = L["TankTwilight"], sublabel = "", instance = "theRubySanctum" },
+        { key = "physical_tank", label = L["TankPhysical"], sublabel = "", instance = "theRubySanctum" },
+    }
+end
+
+-- Returns true if the special tank option applies to the given instance key
+function Utils.IsSpecialTankAvailable(info, instance)
+    return info ~= nil and instance ~= nil and info.instance == instance
 end
 
 -- Function that obtains loot types
